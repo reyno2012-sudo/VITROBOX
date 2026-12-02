@@ -1,9 +1,16 @@
+/**
+ * [INPUT]: 读取播放器属性、腔体 HTML 与视觉设置。
+ * [OUTPUT]: 导出 GeminiPlayer 3D 播放器界面。
+ * [POS]: 将腔体 HTML 与 React 图层组合，极简模式挂载猫咪。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Minimize2, RotateCcw } from 'lucide-react';
 import type { VitroboxSpeakerProps } from '../VitroboxSpeaker/VitroboxSpeaker';
 import { ParticleLyricStage } from '../VitroboxSpeaker/ParticleLyricStage';
+import ChamberCat from '../ChamberCat.jsx';
 import { cabinetViews, defaultParticleSettings } from '../../visuals/particleSettings';
 import { frameMaterialStyle } from '../../constants/frameMaterials';
 import { globalAudioEngine } from '../../utils/audioEngine';
@@ -33,6 +40,7 @@ export function GeminiPlayer(props: VitroboxSpeakerProps & { entryPulse?: number
   const cabinet = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const [mediaMount, setMediaMount] = useState<HTMLElement | null>(null);
+  const [sceneMount, setSceneMount] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState({ width: 1200, height: 650 });
   const [rotation, setRotation] = useState({ pitch: 0, yaw: 0 });
   const [dragging, setDragging] = useState(false);
@@ -44,7 +52,9 @@ export function GeminiPlayer(props: VitroboxSpeakerProps & { entryPulse?: number
   const live = useRef({ settings, onVisualSettingsChange, isFullscreen });
   useLayoutEffect(() => { live.current = { settings, onVisualSettingsChange, isFullscreen }; });
   useLayoutEffect(() => {
-    setMediaMount(cabinet.current?.querySelector('[data-media-mount]') ?? null);
+    const root = cabinet.current;
+    setMediaMount(root?.querySelector('[data-media-mount]') ?? null);
+    setSceneMount(root?.querySelector('.scene-pivot') ?? null);
   }, []);
   useEffect(() => {
     setRotation({ pitch: view.pitch, yaw: view.yaw });
@@ -284,6 +294,16 @@ export function GeminiPlayer(props: VitroboxSpeakerProps & { entryPulse?: number
         </div>}
         </>}
     </>, mediaMount)}
+
+    {props.mode === 'minimalist' && sceneMount && createPortal(
+      <div className="chamber-cat-depth-layer" style={{
+        position: 'absolute', inset: 0, zIndex: 18,
+        transform: 'translateZ(-45px)', transformStyle: 'preserve-3d',
+      }}>
+        <ChamberCat isPlaying={isPlaying} minX={9} maxX={61} zIndex={22} />
+      </div>,
+      sceneMount,
+    )}
 
     {isFullscreen && <button className="gemini-exit-fullscreen glass-panel" type="button"
       onClick={onToggleFullscreen} aria-label="退出全屏"><Minimize2 size={20} /></button>}
