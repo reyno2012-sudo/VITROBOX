@@ -1,0 +1,113 @@
+/* =========================================================================
+   Track B: Three.js PBR Stage Overlay & Perspective-Locked DOM Integration
+   ========================================================================= */
+
+.pbr-player .pbr-scene-viewport {
+  position: absolute;
+  inset: 42px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1900px;
+  z-index: 10;
+  touch-action: none;
+  cursor: grab;
+  overflow: visible;
+}
+
+.pbr-player.is-fullscreen .pbr-scene-viewport {
+  inset: 0;
+  perspective: none;
+}
+
+/* Layer 1 (Back WebGL) & Layer 3 (Front WebGL) fill the exact same viewport box */
+.pbr-player .pbr-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.pbr-player .pbr-canvas--back {
+  z-index: 1;
+}
+
+.pbr-player .pbr-front-canvas-host {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pbr-player .pbr-canvas--front {
+  z-index: 3;
+}
+
+/* Layer 2: Clipped DOM display stage locked frame-by-frame to Three.js camera projection */
+.pbr-player .pbr-dom-clip-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1900px;
+  pointer-events: auto;
+  will-change: clip-path;
+}
+
+/* Disable CSS transition in PBR mode so JS rAF locks DOM & WebGL to sub-pixel precision */
+.pbr-player .scene-pivot,
+.pbr-player .scene-pivot.smooth-preset {
+  transition: none !important;
+  will-change: transform;
+}
+
+/* Hide legacy CSS 3D outer box/glass/woofers — Three.js PBR renders all physical hardware */
+.pbr-player .chassis-face,
+.pbr-player .chassis-solid-layer,
+.pbr-player .chassis-corner,
+.pbr-player .cavity-inner-top,
+.pbr-player .cavity-inner-bottom,
+.pbr-player .cavity-inner-left,
+.pbr-player .cavity-inner-right,
+.pbr-player .front-glass-plane,
+.pbr-player .front-bezel-frame,
+.pbr-player .woofer-unit {
+  display: none !important;
+}
+
+/* Make the rear diffuser subtly cleaner & lighter to pair with WebGL optical cavity walls */
+.pbr-player .rear-diffuser-plate {
+  box-shadow:
+    inset 0 0 22px rgba(0, 0, 0, 0.18),
+    inset 0 0 6px rgba(0, 0, 0, 0.25);
+  background:
+    radial-gradient(circle 230px at 18% 36%, var(--halo-tl) 0%, transparent 72%),
+    radial-gradient(circle 210px at 80% 68%, var(--halo-br) 0%, transparent 72%),
+    radial-gradient(ellipse at 50% 48%, rgba(232, 240, 244, 0.88) 0%, rgba(208, 221, 228, 0.82) 70%, rgba(176, 192, 200, 0.78) 100%);
+}
+
+/* Fix marquee vs HI-RES clock overlap & keep HI-RES clock seated cleanly at speaker focal depth */
+.pbr-player[data-screen="album"] .aperture-marquee-track {
+  opacity: 0.72;
+}
+
+.pbr-player[data-screen="album"] .floating-ui-plane > div:first-child {
+  -webkit-mask-image: radial-gradient(circle 92px at 134px 148px, transparent 0%, transparent 70%, #000 100%);
+  mask-image: radial-gradient(circle 92px at 134px 148px, transparent 0%, transparent 70%, #000 100%);
+}
+
+/* Bring HI-RES aperture clock forward into speaker bore focal plane so oblique yaw keeps it centered */
+.pbr-player #mode-view-album > div:first-child {
+  transform: translateZ(48px) !important;
+}
+
+/* Give the 3D mochi white cat a clean lower stage in minimalist mode */
+.pbr-player[data-screen="ambient"] #mode-view-brand {
+  justify-content: flex-start;
+  padding-top: 34px;
+  gap: 12px;
+}

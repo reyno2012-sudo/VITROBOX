@@ -3,7 +3,7 @@ import { DisplayMode, LightingTheme, Track, AudioAnalysis, TypographyStyle, Lyri
 import { PRESET_TRACKS } from './constants/presets';
 import { FRAME_MATERIALS } from './constants/frameMaterials';
 import { globalAudioEngine } from './utils/audioEngine';
-import { GeminiPlayer } from './components/GeminiPlayer/GeminiPlayer';
+import { VitroboxPBRStage } from './components/VitroboxPBR/VitroboxPBRStage';
 import { HalofluxLoader } from './components/HalofluxLoader/HalofluxLoader';
 import { BottomControlDock } from './components/PlayerControls/BottomControlDock';
 import { UploadModal } from './components/UploadModal';
@@ -433,7 +433,7 @@ export default function App() {
       {/* ---------------- 2. MAIN 16:9 VIEWPORT CONTAINER ---------------- */}
       <main className="relative flex-1 w-full overflow-hidden flex items-center justify-center">
         {/* ----------------- VITROBOX V1 SPEAKER SYSTEM (16:9 Ratio) ----------------- */}
-        <GeminiPlayer
+        <VitroboxPBRStage
           entryPulse={entryPulse}
           mode={mode}
           onModeChange={handleModeChange}
