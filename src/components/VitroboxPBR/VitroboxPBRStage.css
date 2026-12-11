@@ -90,16 +90,6 @@
     radial-gradient(ellipse at 50% 48%, rgba(232, 240, 244, 0.88) 0%, rgba(208, 221, 228, 0.82) 70%, rgba(176, 192, 200, 0.78) 100%);
 }
 
-/* Fix marquee vs HI-RES clock overlap & keep HI-RES clock seated cleanly at speaker focal depth */
-.pbr-player[data-screen="album"] .aperture-marquee-track {
-  opacity: 0.72;
-}
-
-.pbr-player[data-screen="album"] .floating-ui-plane > div:first-child {
-  -webkit-mask-image: radial-gradient(circle 92px at 134px 148px, transparent 0%, transparent 70%, #000 100%);
-  mask-image: radial-gradient(circle 92px at 134px 148px, transparent 0%, transparent 70%, #000 100%);
-}
-
 /* Bring HI-RES aperture clock forward into speaker bore focal plane so oblique yaw keeps it centered */
 .pbr-player #mode-view-album > div:first-child {
   transform: translateZ(48px) !important;
