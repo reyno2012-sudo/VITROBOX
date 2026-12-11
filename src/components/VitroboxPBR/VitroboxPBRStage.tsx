@@ -571,11 +571,12 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       }
       rig.knobRing.rotation.z = knobSpinRef.current;
 
-      // Update true 3D Pixar fluffy white kitten & iridescent soap bubbles inside minimalist glass chamber
+      // Update true 3D volumetric-fur white mochi cat inside minimalist glass chamber
       whiteCat.update(dt, now / 1000, {
         isPlaying: cur.isPlaying,
         bass: cur.bass,
         visible: cur.mode === 'minimalist' && !cur.isFullscreen,
+        showSpeakers,
       });
 
       // Pass 1: Render rear hardware unibody, inner anodized walls, side knob & grounded shadow -> backCanvas

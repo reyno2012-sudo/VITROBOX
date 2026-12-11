@@ -5,8 +5,8 @@ Member list
 pbrStudioEnv.ts: 程序化影棚 PMREM 光棚环境、阳极氧化微喷砂法线/粗糙度贴图与滚花纹贴图工厂。
 pbrMaterials.ts: 五种金属 CMF 物理参数、博物馆级 AR 光学玻璃着色器与内凹玻璃振膜着色器。
 pbrCabinetGeometry.ts: MORROR A2 风格 CNC 倒角铝框、双层光学玻璃、古铜音圈透明喇叭与侧翼旋钮 3D CAD 几何体。
-pbrWhiteCatTextures.ts: 极简模式 3D 白团子毛球猫黑豆玻璃眼、腮红脸部贴图、暖金焦外光斑与接地阴影工厂。
-pbrWhiteCat.ts: 6 层体积毛绒着色器打造的 3D 纯白毛球团子猫（原高度 2/3 以内），还原捂嘴惊喜、歪头问号 ?、眯眼 -ω- 乖巧团子、开心大笑与软弹蹦跳五种拟态。
+pbrWhiteCatTextures.ts: 极简模式 3D 白团子毛球猫黑豆玻璃眼、腮红脸部贴图、暖金焦外光斑、打呼 Z 字贴图与接地阴影工厂。
+pbrWhiteCat.ts: 6 层体积毛绒着色器打造的 3D 纯白毛球团子猫（原高度 2/3 以内），支持五种活跃拟态及暂停音乐后跃入右下透明喇叭口蜷缩打呼休息（含呼噜泡泡与飘升 Zzz 动效）。
 VitroboxPBRStage.tsx: 双通道 WebGL PBR 硬件壳体、3D 白猫与透视锁定的 DOM 声学腔体组合舞台。
 VitroboxPBRStage.css: 三层 WebGL+DOM 透视锁定合成容器与极简模式舞台布局样式。
 

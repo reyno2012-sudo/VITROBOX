@@ -1,7 +1,7 @@
 /**
  * [INPUT]: depends on three (CanvasTexture, SRGBColorSpace)
  * [OUTPUT]: exports WhiteCatTexturePack, createWhiteCatTextures
- * [POS]: procedural texture factory for the snow-white mochi puffball cat (glossy dark-espresso glass button eyes, soft airbrushed rosy cheek blush face map, warm golden bokeh glow sprite, and grounded contact shadow)
+ * [POS]: procedural texture factory for the snow-white mochi puffball cat (glossy dark-espresso glass button eyes, soft airbrushed rosy cheek blush face map, warm golden bokeh glow sprite, floating snoring Z glyph sprite, and grounded contact shadow)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import * as THREE from 'three';
@@ -10,6 +10,7 @@ export interface WhiteCatTexturePack {
   eyeMap: THREE.CanvasTexture;
   headBlushMap: THREE.CanvasTexture;
   bokehSpriteMap: THREE.CanvasTexture;
+  snoreZMap: THREE.CanvasTexture;
   catShadowMap: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -155,6 +156,66 @@ function createWarmBokehSprite(size = 128): THREE.CanvasTexture {
   return tex;
 }
 
+/** Soft luminous hand-rounded cream-gold "Z" glyph for cozy snoring animation. */
+function createSnoreZTexture(size = 256): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Subtle dreamy warm-gold halo behind the Z
+  const glow = ctx.createRadialGradient(size * 0.5, size * 0.5, size * 0.06, size * 0.5, size * 0.5, size * 0.46);
+  glow.addColorStop(0.0, 'rgba(255, 242, 206, 0.58)');
+  glow.addColorStop(0.55, 'rgba(255, 214, 152, 0.22)');
+  glow.addColorStop(1.0, 'rgba(255, 214, 152, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, size, size);
+
+  // Draw a plump, friendly rounded "Z" path with soft cocoa-caramel rim for high contrast on any theme
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const padX = size * 0.27;
+  const padY = size * 0.25;
+  const drawZPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(padX, padY);
+    ctx.lineTo(size - padX, padY);
+    ctx.lineTo(padX, size - padY);
+    ctx.lineTo(size - padX, size - padY);
+  };
+
+  // Soft dark warm outline for crisp visibility against bright amber/white backgrounds
+  drawZPath();
+  ctx.strokeStyle = 'rgba(78, 56, 48, 0.62)';
+  ctx.lineWidth = size * 0.165;
+  ctx.stroke();
+
+  // Warm cream-white main stroke
+  drawZPath();
+  const fillGrad = ctx.createLinearGradient(0, padY, 0, size - padY);
+  fillGrad.addColorStop(0.0, '#FFFFFF');
+  fillGrad.addColorStop(0.6, '#FFF7E8');
+  fillGrad.addColorStop(1.0, '#FDE3B8');
+  ctx.strokeStyle = fillGrad;
+  ctx.lineWidth = size * 0.115;
+  ctx.stroke();
+
+  // Delicate glossy highlight ribbon on top bar
+  ctx.beginPath();
+  ctx.moveTo(padX + size * 0.04, padY - size * 0.015);
+  ctx.lineTo(size - padX - size * 0.08, padY - size * 0.015);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = size * 0.025;
+  ctx.stroke();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Soft grounded ambient occlusion shadow directly beneath the puffball cat. */
 function createCatShadowTexture(size = 256): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -178,17 +239,20 @@ export function createWhiteCatTextures(): WhiteCatTexturePack {
   const eyeMap = createGlossyButtonEyeTexture(512);
   const headBlushMap = createHeadBlushMap(512);
   const bokehSpriteMap = createWarmBokehSprite(128);
+  const snoreZMap = createSnoreZTexture(256);
   const catShadowMap = createCatShadowTexture(256);
 
   return {
     eyeMap,
     headBlushMap,
     bokehSpriteMap,
+    snoreZMap,
     catShadowMap,
     dispose() {
       eyeMap.dispose();
       headBlushMap.dispose();
       bokehSpriteMap.dispose();
+      snoreZMap.dispose();
       catShadowMap.dispose();
     },
   };

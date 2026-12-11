@@ -1,7 +1,7 @@
 /**
  * [INPUT]: depends on three, CABINET_DIMS from pbrCabinetGeometry, createWhiteCatTextures from pbrWhiteCatTextures
  * [OUTPUT]: exports PBRWhiteCatController, createPBRWhiteCat
- * [POS]: true 3D volumetric 6-shell fluffy snow-white mochi puffball cat (<= 2/3 height, ~0.88 units) inspired by the user's kawaii puffball cats — featuring backlit cotton-fur shells, rosy blushes, glossy glass-button eyes, all 5 mimetic states (clasp-paws joy, curious ?, cozy -ω- purr ball, big laugh, bouncy hop), glossy pearl ? pops, and warm golden bokeh sparkles
+ * [POS]: true 3D volumetric 6-shell fluffy snow-white mochi puffball cat (<= 2/3 height, ~0.88 units) inspired by the user's kawaii puffball cats — featuring backlit cotton-fur shells, rosy blushes, glossy glass-button eyes, 5 active mimetic states, plus pause-triggered leap into the bottom-right transparent speaker bore to curl up and snore with a translucent snore bubble and floating Zzz sprites
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import * as THREE from 'three';
@@ -34,6 +34,7 @@ export interface CatUpdateInput {
   bass: number;
   bpm?: number;
   visible: boolean;
+  showSpeakers?: boolean;
 }
 
 export interface PBRWhiteCatController {
@@ -51,6 +52,13 @@ const CORRIDOR_MIN_X = -2.92;
 const CORRIDOR_MAX_X = 0.98;
 const FLOOR_Y = -CABINET_DIMS.innerHalfH + 0.012;
 const CAT_Z = 0.05;
+
+// Pause-time cozy speaker nest coordinates derived directly from bottom-right woofer bore CAD geometry
+const SPEAKER_LAUNCH_X = CABINET_DIMS.wooferBR.x - CABINET_DIMS.wooferBR.r - 0.30;
+const SPEAKER_REST_X = CABINET_DIMS.wooferBR.x;
+const SPEAKER_REST_Y = CABINET_DIMS.wooferBR.y - CABINET_DIMS.wooferBR.r * 0.545 - FLOOR_Y;
+const SPEAKER_REST_Z = 0.11; // world Z = 0.16: nestled inside copper bore, strictly behind concave diaphragm (Z >= 0.454)
+const SPEAKER_NAP_SCALE = 0.84;
 
 // =========================================================================
 // VOLUMETRIC MULTI-SHELL FLUFFY BACKLIT SNOW-WHITE FUR SHADER
@@ -355,6 +363,30 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     depthWrite: false,
   });
 
+  // Translucent sky-aqua iridescent snore bubble (鼻涕泡 / 呼噜泡泡) — complementary cool tint pops against warm amber speaker glow
+  const snoreBubbleMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#9edfff'),
+    emissive: new THREE.Color('#5ec8ff'),
+    emissiveIntensity: 0.34,
+    roughness: 0.04,
+    metalness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    iridescence: 1.0,
+    iridescenceIOR: 1.38,
+    transparent: true,
+    opacity: 0.76,
+    depthWrite: false,
+    envMapIntensity: 2.4,
+  });
+
+  const snoreSpecMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#ffffff'),
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+  });
+
   // =========================================================================
   // 2. SNOW-WHITE MOCHI PUFFBALL CAT RIG (Compact Height ~0.88 units <= 2/3!)
   // =========================================================================
@@ -518,6 +550,26 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     new THREE.Mesh(track(new THREE.TubeGeometry(squintR, 10, 0.0076, 6, false)), lineMat),
   );
 
+  // Peaceful downward-curved sleeping eyelids (◡  ◡) used during deep speaker-bore snoring naps
+  const eyeGroupSleep = new THREE.Group();
+  eyeGroupSleep.visible = false;
+  headCenter.add(eyeGroupSleep);
+
+  const sleepL = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.146, 0.002, 0.278),
+    new THREE.Vector3(-0.105, -0.032, 0.298),
+    new THREE.Vector3(-0.064, 0.002, 0.288),
+  );
+  const sleepR = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0.064, 0.002, 0.288),
+    new THREE.Vector3(0.105, -0.032, 0.298),
+    new THREE.Vector3(0.146, 0.002, 0.278),
+  );
+  eyeGroupSleep.add(
+    new THREE.Mesh(track(new THREE.TubeGeometry(sleepL, 12, 0.0076, 6, false)), lineMat),
+    new THREE.Mesh(track(new THREE.TubeGeometry(sleepR, 12, 0.0076, 6, false)), lineMat),
+  );
+
   // 2f. Tiny Coral-Pink Nose & 3 Switchable Mimetic Mouths (:3 / ◡ω◡ / :D open happy smile!)
   const noseGeo = track(new THREE.SphereGeometry(0.022, 16, 12));
   noseGeo.scale(1.22, 0.78, 0.85);
@@ -584,6 +636,36 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
   tongue.position.set(0, -0.024, 0.015);
   mouthOpen.add(tongue);
 
+  // Mouth D: Tiny cute round sleepy "o" snore mouth for peak snoring breaths
+  const mouthSnore = new THREE.Group();
+  mouthSnore.position.set(0, -0.072, 0.284);
+  mouthSnore.visible = false;
+  headCenter.add(mouthSnore);
+  const snoreOvalGeo = track(new THREE.SphereGeometry(0.022, 14, 12));
+  snoreOvalGeo.scale(1.0, 1.15, 0.45);
+  mouthSnore.add(new THREE.Mesh(snoreOvalGeo, mouthCavMat));
+
+  // Translucent 3D iridescent snore bubble anchored beside nose/cheek in head space (extends into amber bore background!)
+  const snoreBubbleAnchor = new THREE.Group();
+  snoreBubbleAnchor.position.set(0.068, -0.042, 0.302);
+  snoreBubbleAnchor.visible = false;
+  headCenter.add(snoreBubbleAnchor);
+
+  const snoreBubbleGeo = track(new THREE.SphereGeometry(0.112, 22, 18));
+  // Offset bubble center outward-right from anchor so scaling expands smoothly out from the cheek into warm speaker glow!
+  snoreBubbleGeo.translate(0.095, 0.022, 0.020);
+  const snoreBubbleMesh = new THREE.Mesh(snoreBubbleGeo, snoreBubbleMat);
+  snoreBubbleMesh.renderOrder = 8;
+  snoreBubbleAnchor.add(snoreBubbleMesh);
+
+  const snoreSpecGeo = track(new THREE.SphereGeometry(0.024, 12, 10));
+  snoreSpecGeo.scale(1.25, 0.72, 0.5);
+  const snoreSpecMesh = new THREE.Mesh(snoreSpecGeo, snoreSpecMat);
+  snoreSpecMesh.position.set(0.064, 0.078, 0.106);
+  snoreSpecMesh.rotation.z = 0.45;
+  snoreSpecMesh.renderOrder = 8.2;
+  snoreBubbleAnchor.add(snoreSpecMesh);
+
   // Delicate ultra-fine whiskers
   for (const side of [-1, 1] as const) {
     for (const dy of [-0.04, -0.065]) {
@@ -614,6 +696,24 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
   const lureQMark = buildPearlQuestionMark(pearlQMat, disposables);
   lureQMark.visible = false;
   root.add(lureQMark);
+
+  // Three staggered floating cream-gold "Z z z" sprites rising gracefully during speaker-bore naps
+  const snoreZGroup = new THREE.Group();
+  snoreZGroup.visible = false;
+  catMover.add(snoreZGroup);
+  const snoreZItems: Array<{ sprite: THREE.Sprite; mat: THREE.SpriteMaterial; offset: number }> = [];
+  for (let i = 0; i < 3; i++) {
+    const zMat = new THREE.SpriteMaterial({
+      map: textures.snoreZMap,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const zSprite = new THREE.Sprite(zMat);
+    zSprite.renderOrder = 9;
+    snoreZGroup.add(zSprite);
+    snoreZItems.push({ sprite: zSprite, mat: zMat, offset: i / 3 });
+  }
 
   // Warm dreamy golden bokeh fairy motes drifting softly inside the glass chamber
   const bokehGroup = new THREE.Group();
@@ -677,10 +777,24 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
   const sEarR = new Spring(0, 110, 9.5);
   const sEyeYaw = new Spring(0, 150, 16.0);
   const sEyePitch = new Spring(0, 150, 16.0);
+  const sNapBlend = new Spring(0, 52, 9.5); // Smooth blend into curled speaker-bore snoring pose
 
-  type MochiState = 'claspJoy' | 'curious' | 'cozySquint' | 'bigLaugh' | 'hopWalk';
+  type MochiState =
+    | 'claspJoy'
+    | 'curious'
+    | 'cozySquint'
+    | 'bigLaugh'
+    | 'hopWalk'
+    | 'runToSpeaker'
+    | 'leapToSpeaker'
+    | 'speakerNap'
+    | 'leapFromSpeaker';
+
   const ai = {
     x: -0.78,
+    posY: 0,
+    posZ: 0,
+    scale: 1,
     targetX: -0.78,
     dir: 1,
     state: 'claspJoy' as MochiState, // Opens on the iconic center clasp-paws kitty!
@@ -690,6 +804,16 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     hopVel: 0,
     walkBouncePhase: 0,
     idlePausedSec: 0,
+    wasPlaying: true,
+    leapProgress: 0,
+    leapStartX: -0.78,
+    leapStartY: 0,
+    leapStartZ: 0,
+    leapStartScale: 1,
+    leapTargetX: 0.68,
+    pendingWakeToLure: false,
+    snoreCycle: 0,
+    snoreStirTimer: 0,
     clickLockTimer: 0,
     lureX: 0,
     lureActive: false,
@@ -705,7 +829,32 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     hoveringCat: false,
   };
 
+  const beginLeapOutOfSpeaker = (targetX: number, wakeToLure: boolean) => {
+    ai.state = 'leapFromSpeaker';
+    ai.leapProgress = 0;
+    ai.leapStartX = ai.x;
+    ai.leapStartY = ai.posY;
+    ai.leapStartZ = ai.posZ;
+    ai.leapStartScale = ai.scale;
+    ai.leapTargetX = Math.max(CORRIDOR_MIN_X + 0.3, Math.min(CORRIDOR_MAX_X, targetX));
+    ai.pendingWakeToLure = wakeToLure;
+    ai.hopY = 0;
+    ai.hopVel = 0;
+    ai.actionPhase = 0;
+    sSquash.vel -= 3.2;
+  };
+
   const triggerCatInteract = () => {
+    // Clicking the napping kitty inside the speaker bore triggers a cute sleepy stir & extra snore pop!
+    if (ai.state === 'speakerNap') {
+      ai.snoreStirTimer = 1.45;
+      sSquash.vel -= 3.4;
+      ai.earTargetL = 0.24;
+      ai.earTargetR = -0.22;
+      return;
+    }
+    if (ai.state === 'leapToSpeaker' || ai.state === 'leapFromSpeaker') return;
+
     ai.idlePausedSec = 0;
     const cycle: MochiState[] = ['claspJoy', 'bigLaugh', 'curious', 'cozySquint'];
     const nextIdx = (cycle.indexOf(ai.state) + 1) % cycle.length;
@@ -726,6 +875,17 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     ai.idlePausedSec = 0;
     lureQMark.visible = true;
     lureQMark.position.set(clampedX, 0.52, 0.10);
+
+    // If curled up napping in the speaker, wake up and hop out onto the glass floor to investigate!
+    if (ai.state === 'speakerNap' || ai.state === 'leapToSpeaker') {
+      beginLeapOutOfSpeaker(0.72, true);
+      return;
+    }
+    if (ai.state === 'leapFromSpeaker') {
+      ai.pendingWakeToLure = true;
+      return;
+    }
+
     ai.state = Math.abs(clampedX - ai.x) > 0.35 ? 'hopWalk' : 'curious';
     ai.stateTimer = 5.0;
     ai.actionPhase = 0;
@@ -744,10 +904,20 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     if (!input.visible) return;
 
     const { isPlaying, bass } = input;
+    const showSpeakers = input.showSpeakers ?? true;
     const bpm = input.bpm ?? 112;
     const beatRad = (nowSec * bpm * Math.PI * 2) / 60;
     const synthBeat = isPlaying ? Math.pow(Math.max(0, Math.sin(beatRad)), 2.5) : 0;
     const groove = isPlaying ? Math.max(synthBeat * 0.62, bass) : 0;
+
+    // Detect fresh user Pause transition so kitty immediately gets ready to run to the speaker nest
+    if (ai.wasPlaying && !isPlaying) {
+      ai.clickLockTimer = 0;
+      ai.lureActive = false;
+      lureQMark.visible = false;
+      ai.idlePausedSec = 0.2;
+    }
+    ai.wasPlaying = isPlaying;
 
     // Update fur shell flutter time
     for (const sm of shellMats) {
@@ -757,6 +927,7 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     ai.actionPhase += dt;
     ai.stateTimer -= dt;
     ai.clickLockTimer = Math.max(0, ai.clickLockTimer - dt);
+    ai.snoreStirTimer = Math.max(0, ai.snoreStirTimer - dt);
 
     // 1. Drift warm golden bokeh motes softly upward
     for (const m of bokehMotes) {
@@ -777,8 +948,11 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
       lureQMark.rotation.y = Math.sin(nowSec * 2.4) * 0.32;
     }
 
-    // 2. Elastic mochi hop gravity
-    if (ai.hopY > 0 || ai.hopVel > 0) {
+    const inSpeakerAirOrNap =
+      ai.state === 'leapToSpeaker' || ai.state === 'speakerNap' || ai.state === 'leapFromSpeaker';
+
+    // 2. Elastic mochi hop gravity (active when moving on the glass floor)
+    if (!inSpeakerAirOrNap && (ai.hopY > 0 || ai.hopVel > 0)) {
       ai.hopY += ai.hopVel * dt;
       ai.hopVel -= 10.5 * dt;
       if (ai.hopY <= 0) {
@@ -788,18 +962,144 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
       }
     }
 
-    // 3. Autonomous expressive mimetic cycle across all 5 puffball states!
-    if (!isPlaying && !ai.hoveringCat && !ai.lureActive) {
-      ai.idlePausedSec += dt;
-      if (ai.idlePausedSec > 8.0 && ai.state !== 'cozySquint') {
-        ai.state = 'cozySquint';
-        ai.stateTimer = 8.0;
+    // 3. Autonomous expressive mimetic cycle + Pause-to-Speaker-Nap choreography!
+    const isFloorState =
+      ai.state === 'claspJoy' ||
+      ai.state === 'curious' ||
+      ai.state === 'cozySquint' ||
+      ai.state === 'bigLaugh' ||
+      ai.state === 'hopWalk';
+
+    if (!isPlaying && !ai.lureActive && ai.clickLockTimer <= 0) {
+      if (isFloorState) {
+        ai.idlePausedSec += dt;
+        if (showSpeakers && ai.idlePausedSec >= 0.75) {
+          // Head right over to the bottom-right transparent speaker bore to rest!
+          if (Math.abs(ai.x - SPEAKER_LAUNCH_X) < 0.14) {
+            ai.state = 'leapToSpeaker';
+            ai.leapProgress = 0;
+            ai.leapStartX = ai.x;
+            ai.leapStartY = ai.hopY;
+            ai.leapStartZ = ai.posZ;
+            ai.leapStartScale = ai.scale;
+            ai.hopY = 0;
+            ai.hopVel = 0;
+          } else {
+            ai.state = 'runToSpeaker';
+            ai.targetX = SPEAKER_LAUNCH_X;
+            ai.dir = SPEAKER_LAUNCH_X >= ai.x ? 1 : -1;
+          }
+          ai.actionPhase = 0;
+        } else if (!showSpeakers && ai.idlePausedSec > 2.5 && ai.state !== 'cozySquint') {
+          ai.state = 'cozySquint';
+          ai.stateTimer = 8.0;
+        }
       }
-    } else {
+    } else if (isPlaying) {
       ai.idlePausedSec = 0;
     }
 
-    if (ai.state === 'hopWalk') {
+    // State-specific kinematics
+    if (ai.state === 'runToSpeaker') {
+      if (isPlaying || !showSpeakers) {
+        ai.state = 'claspJoy';
+        ai.stateTimer = 4.0;
+        ai.actionPhase = 0;
+      } else {
+        const dx = SPEAKER_LAUNCH_X - ai.x;
+        if (Math.abs(dx) < 0.09) {
+          ai.x = SPEAKER_LAUNCH_X;
+          ai.dir = 1;
+          ai.state = 'leapToSpeaker';
+          ai.leapProgress = 0;
+          ai.leapStartX = ai.x;
+          ai.leapStartY = ai.hopY;
+          ai.leapStartZ = ai.posZ;
+          ai.leapStartScale = ai.scale;
+          ai.hopY = 0;
+          ai.hopVel = 0;
+          ai.actionPhase = 0;
+          sSquash.vel -= 3.0;
+        } else {
+          ai.dir = dx >= 0 ? 1 : -1;
+          ai.x += Math.sign(dx) * 1.65 * dt;
+          ai.walkBouncePhase += dt * 13.5;
+          if (ai.hopY === 0 && Math.sin(ai.walkBouncePhase) > 0.8) {
+            ai.hopVel = 1.32;
+            sSquash.vel -= 2.2;
+          }
+        }
+      }
+    } else if (ai.state === 'leapToSpeaker') {
+      ai.leapProgress += dt;
+      const crouchDur = 0.18;
+      const airDur = 0.62;
+      if ((isPlaying || !showSpeakers) && ai.leapProgress < crouchDur) {
+        ai.state = 'claspJoy';
+        ai.stateTimer = 4.0;
+        ai.actionPhase = 0;
+      } else if (isPlaying || !showSpeakers) {
+        // Music resumed mid-leap: smoothly redirect out back onto the floor with zero pop
+        beginLeapOutOfSpeaker(0.72, false);
+      } else if (ai.leapProgress >= crouchDur) {
+        const u = Math.min(1, (ai.leapProgress - crouchDur) / airDur);
+        const s = u * u * (3 - 2 * u);
+        ai.x = THREE.MathUtils.lerp(ai.leapStartX, SPEAKER_REST_X, s);
+        ai.posY = THREE.MathUtils.lerp(ai.leapStartY, SPEAKER_REST_Y, s) + Math.sin(u * Math.PI) * 0.66;
+        ai.posZ = THREE.MathUtils.lerp(ai.leapStartZ, SPEAKER_REST_Z, u * u);
+        ai.scale = THREE.MathUtils.lerp(ai.leapStartScale, SPEAKER_NAP_SCALE, s);
+
+        if (u >= 1) {
+          ai.x = SPEAKER_REST_X;
+          ai.posY = SPEAKER_REST_Y;
+          ai.posZ = SPEAKER_REST_Z;
+          ai.scale = SPEAKER_NAP_SCALE;
+          ai.state = 'speakerNap';
+          ai.snoreCycle = 0;
+          ai.actionPhase = 0;
+          sSquash.vel -= 4.8; // Plush marshmallow pillow-plop settle!
+        }
+      }
+    } else if (ai.state === 'speakerNap') {
+      ai.x = SPEAKER_REST_X;
+      ai.posY = SPEAKER_REST_Y;
+      ai.posZ = SPEAKER_REST_Z;
+      ai.scale = SPEAKER_NAP_SCALE;
+      ai.snoreCycle += dt;
+      if (isPlaying || !showSpeakers) {
+        beginLeapOutOfSpeaker(0.68, false);
+      }
+    } else if (ai.state === 'leapFromSpeaker') {
+      ai.leapProgress += dt;
+      const crouchDur = 0.16;
+      const airDur = 0.56;
+      if (ai.leapProgress >= crouchDur) {
+        const u = Math.min(1, (ai.leapProgress - crouchDur) / airDur);
+        const s = u * u * (3 - 2 * u);
+        ai.x = THREE.MathUtils.lerp(ai.leapStartX, ai.leapTargetX, s);
+        ai.posY = THREE.MathUtils.lerp(ai.leapStartY, 0, s) + Math.sin(u * Math.PI) * 0.60;
+        ai.posZ = THREE.MathUtils.lerp(ai.leapStartZ, 0, Math.sqrt(u));
+        ai.scale = THREE.MathUtils.lerp(ai.leapStartScale, 1.0, s);
+
+        if (u >= 1) {
+          ai.x = ai.leapTargetX;
+          ai.posY = 0;
+          ai.posZ = 0;
+          ai.scale = 1.0;
+          sSquash.vel -= 4.6;
+          if (ai.pendingWakeToLure && ai.lureActive) {
+            ai.pendingWakeToLure = false;
+            ai.state = Math.abs(ai.lureX - ai.x) > 0.35 ? 'hopWalk' : 'curious';
+            ai.stateTimer = 4.6;
+          } else {
+            ai.state = 'claspJoy';
+            ai.stateTimer = 4.5;
+            ai.hopVel = 1.25;
+          }
+          ai.actionPhase = 0;
+        }
+      }
+    } else if (ai.state === 'hopWalk') {
       const dx = ai.targetX - ai.x;
       if (Math.abs(dx) < 0.08) {
         ai.x = ai.targetX;
@@ -870,29 +1170,98 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
       ai.earTimerR = 1.7 + Math.random() * 3.1;
     }
 
-    // 5. Compute Mimetic Targets across the 5 Image Archetypes!
-    const isCozy = ai.state === 'cozySquint' || (ai.hoveringCat && ai.clickLockTimer <= 0 && ai.state !== 'hopWalk');
-    const isClasp = !isCozy && ai.state === 'claspJoy';
-    const isCurious = !isCozy && ai.state === 'curious';
-    const isLaugh = !isCozy && ai.state === 'bigLaugh';
-    const isHopWalk = ai.state === 'hopWalk';
+    // 5. Compute Mimetic Targets across Active + Speaker-Bore Snoring Nap States!
+    const isSpeakerNap = ai.state === 'speakerNap';
+    const isRunningToSpeaker = ai.state === 'runToSpeaker';
+    const isLeapingToSpeaker = ai.state === 'leapToSpeaker';
+    const isLeapingFromSpeaker = ai.state === 'leapFromSpeaker';
+    const isCrouchingToLeap =
+      (isLeapingToSpeaker && ai.leapProgress < 0.18) || (isLeapingFromSpeaker && ai.leapProgress < 0.16);
+    const isMidLeap =
+      (isLeapingToSpeaker && ai.leapProgress >= 0.18) || (isLeapingFromSpeaker && ai.leapProgress >= 0.16);
 
-    const lookDx = ai.lureActive
+    const isCozy =
+      !isSpeakerNap &&
+      !isRunningToSpeaker &&
+      !isLeapingToSpeaker &&
+      !isLeapingFromSpeaker &&
+      (ai.state === 'cozySquint' || (ai.hoveringCat && ai.clickLockTimer <= 0 && ai.state !== 'hopWalk'));
+    const isClasp = !isCozy && !isSpeakerNap && ai.state === 'claspJoy';
+    const isCurious = !isCozy && !isSpeakerNap && ai.state === 'curious';
+    const isLaugh = !isCozy && !isSpeakerNap && ai.state === 'bigLaugh';
+    const isHopWalk = ai.state === 'hopWalk' || isRunningToSpeaker;
+
+    // Asymmetric 2.8s snoring breath cycle (deep cozy inhale -> brief peak -> vibrating snore exhale)
+    const snorePeriod = 2.8;
+    const snoreIdx = Math.floor(ai.snoreCycle / snorePeriod);
+    const snoreT = (ai.snoreCycle % snorePeriod) / snorePeriod;
+    let snoreBreath = 0;
+    let snoreExhaleFactor = 0;
+    if (snoreT < 0.52) {
+      const p = snoreT / 0.52;
+      snoreBreath = 0.5 - 0.5 * Math.cos(p * Math.PI);
+    } else if (snoreT < 0.62) {
+      snoreBreath = 1.0;
+    } else {
+      const p = (snoreT - 0.62) / 0.38;
+      snoreBreath = 0.5 + 0.5 * Math.cos(p * Math.PI);
+      snoreExhaleFactor = Math.sin(p * Math.PI);
+    }
+    // Every 3rd breath (or when poked while napping), the snore bubble pops adorably at peak!
+    const isBubblePopWindow = isSpeakerNap && ((snoreIdx % 3 === 2 && snoreT >= 0.55 && snoreT < 0.69) || ai.snoreStirTimer > 1.15);
+    const snoreRumble = isSpeakerNap ? Math.sin(nowSec * 30) * 0.008 * snoreExhaleFactor : 0;
+
+    const lookDx = isRunningToSpeaker || isLeapingToSpeaker
+      ? 0.92
+      : isLeapingFromSpeaker
+      ? -0.82
+      : ai.lureActive
       ? Math.max(-1, Math.min(1, (ai.lureX - ai.x) * 0.7))
       : ai.pointerActive
       ? Math.max(-1, Math.min(1, (ai.pointerX - ai.x) * 0.42))
       : Math.sin(nowSec * 0.75) * 0.22;
-    const lookDy = ai.pointerActive
+    const lookDy = isRunningToSpeaker || isLeapingToSpeaker
+      ? 0.48
+      : ai.pointerActive
       ? Math.max(-0.4, Math.min(0.65, (ai.pointerY - (FLOOR_Y + 0.55)) * 0.35))
       : isCurious
       ? 0.25
       : 0.04;
 
-    const bodyYaw = sBodyYaw.step(isHopWalk ? ai.dir * 0.45 : lookDx * 0.22, dt);
-    const headYaw = sHeadYaw.step(isCozy ? Math.sin(nowSec * 1.1) * 0.12 : lookDx * 0.34, dt);
-    const headPitch = sHeadPitch.step(isLaugh ? -0.14 : -lookDy * 0.24 + groove * 0.08, dt);
+    const bodyYaw = sBodyYaw.step(
+      isSpeakerNap
+        ? -0.14 + Math.sin(nowSec * 0.7) * 0.03
+        : isLeapingToSpeaker
+        ? 0.52
+        : isLeapingFromSpeaker
+        ? -0.52
+        : isHopWalk
+        ? ai.dir * 0.45
+        : lookDx * 0.22,
+      dt,
+    );
+    const headYaw = sHeadYaw.step(
+      isSpeakerNap
+        ? -0.08 + Math.sin(nowSec * 0.85) * 0.04
+        : isCozy
+        ? Math.sin(nowSec * 1.1) * 0.12
+        : lookDx * 0.34,
+      dt,
+    );
+    const headPitch = sHeadPitch.step(
+      isSpeakerNap
+        ? 0.16 - snoreBreath * 0.11 + snoreRumble * 2.2
+        : isCrouchingToLeap
+        ? -0.22
+        : isLaugh
+        ? -0.14
+        : -lookDy * 0.24 + groove * 0.08,
+      dt,
+    );
     const headRoll = sHeadRoll.step(
-      isCurious
+      isSpeakerNap
+        ? 0.22 + snoreBreath * 0.06 + (ai.snoreStirTimer > 0 ? Math.sin(nowSec * 9) * 0.08 : 0)
+        : isCurious
         ? 0.22 + Math.sin(nowSec * 1.8) * 0.06
         : isLaugh
         ? Math.sin(nowSec * 6.0) * 0.16
@@ -903,99 +1272,127 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     );
 
     const squash = sSquash.step(
-      ai.hopY > 0.04
-        ? 1.12
+      isCrouchingToLeap
+        ? 0.73
+        : isMidLeap || ai.hopY > 0.04
+        ? 1.13
+        : isSpeakerNap
+        ? 0.78 + snoreBreath * 0.13 + snoreRumble * 1.2
         : isCozy
         ? 0.88 + Math.sin(nowSec * 2.1) * 0.03
         : 1.0 - groove * 0.085 + Math.sin(nowSec * 2.4) * 0.02,
       dt,
     );
 
-    // Smooth morph between round cotton puffball (bottom-left/right) and bouncy peanut mochi (center/top-right)!
-    const ballMorph = sBallMorph.step(isCozy || isCurious ? 1.0 : 0.0, dt);
+    // Smooth morph between round cotton puffball, speaker-nap loaf, and bouncy peanut mochi!
+    const napBlend = sNapBlend.step(isSpeakerNap ? 1.0 : 0.0, dt);
+    const ballMorph = sBallMorph.step(isCozy || isCurious || isSpeakerNap ? 1.0 : 0.0, dt);
     const claspAmt = sClasp.step(isClasp ? 1.0 : 0.0, dt);
     const waveAmt = sWave.step(isLaugh ? 1.0 : 0.0, dt);
     const qScale = sQuestion.step(isCurious ? 1.0 : 0.0, dt);
-    const earL = sEarL.step(ai.earTargetL + groove * 0.18, dt);
-    const earR = sEarR.step(ai.earTargetR + groove * 0.18, dt);
+    const snoreEarTwitch = isSpeakerNap ? snoreBreath * 0.12 + (isBubblePopWindow ? 0.18 : 0) : 0;
+    const earL = sEarL.step(ai.earTargetL + groove * 0.18 + snoreEarTwitch, dt);
+    const earR = sEarR.step(ai.earTargetR + groove * 0.18 - snoreEarTwitch * 0.7, dt);
     const eyeYaw = sEyeYaw.step(Math.max(-0.34, Math.min(0.34, lookDx * 0.38 - headYaw * 0.25)), dt);
     const eyePitch = sEyePitch.step(Math.max(-0.28, Math.min(0.28, -lookDy * 0.30 - headPitch * 0.25)), dt);
 
     // 6. Apply Plush Mochi Geometry & Mimetic Expressions
     const purrBuzz = ai.hoveringCat ? Math.sin(nowSec * 38) * 0.005 : 0;
-    catMover.position.set(ai.x + purrBuzz, 0, 0);
+    catMover.position.set(ai.x + purrBuzz + snoreRumble, ai.posY, ai.posZ);
     catBounceAnchor.position.y = ai.hopY;
     catBounceAnchor.rotation.y = bodyYaw;
+    catBounceAnchor.scale.setScalar(ai.scale);
 
-    // Jelly volume-preserving squash & stretch
+    // Jelly volume-preserving squash & stretch (extra wide cozy marshmallow loaf during speakerNap!)
     const invSqrt = 1 / Math.sqrt(Math.max(0.68, squash));
+    const napBreatheWide = napBlend * (0.06 + snoreBreath * 0.055);
     mochiBodyPivot.scale.set(
-      invSqrt * (1 + ballMorph * 0.18),
+      invSqrt * (1 + ballMorph * 0.18 + napBreatheWide),
       squash * (1 - ballMorph * 0.06),
-      invSqrt * (1 + ballMorph * 0.14),
+      invSqrt * (1 + ballMorph * 0.14 + napBreatheWide * 0.8),
     );
     mochiBodyPivot.position.y = 0.23 * squash;
-    mochiBodyPivot.rotation.z = isHopWalk ? Math.sin(ai.walkBouncePhase) * 0.10 : headRoll * 0.28;
+    mochiBodyPivot.rotation.z = isMidLeap
+      ? (isLeapingToSpeaker ? -0.18 : 0.18)
+      : isHopWalk
+      ? Math.sin(ai.walkBouncePhase) * 0.10
+      : headRoll * 0.28;
 
-    // Head settles cozily deeper into the round cotton ball when ballMorph -> 1 (exact bottom-left/right look!)
-    headPivot.position.set(0, 0.255 - ballMorph * 0.125, 0.02 + ballMorph * 0.015);
+    // Head settles cozily onto tucked front paws during speakerNap
+    headPivot.position.set(
+      napBlend * 0.02,
+      0.255 - ballMorph * 0.125 - napBlend * 0.022 + napBlend * snoreBreath * 0.022,
+      0.02 + ballMorph * 0.015 + napBlend * 0.025,
+    );
     headPivot.rotation.order = 'YXZ';
     headPivot.rotation.set(headPitch, headYaw, headRoll);
 
     // Expressive stubby white mittens:
-    // - claspJoy: both paws press adorably together right beneath the mouth/chin (exact center kitty!)
-    // - bigLaugh: both paws lift outward & bounce enthusiastically!
-    // - round ball (cozy/curious): paws tuck gently down into the plush fluff!
+    // - speakerNap: both paws tuck warmly right under its chin/cheek like a cozy marshmallow pillow!
+    // - claspJoy: both paws press adorably together right beneath the mouth/chin
+    // - bigLaugh: both paws lift outward & bounce enthusiastically
     const claspWiggle = isClasp ? Math.sin(nowSec * 7.5) * 0.08 : 0;
     const cheerWave = isLaugh ? Math.sin(nowSec * 9.5) * 0.36 : 0;
 
     pawL.position.set(
-      -0.20 + claspAmt * 0.132 - waveAmt * 0.045,
-      0.09 + claspAmt * 0.198 + waveAmt * 0.13 - ballMorph * 0.05,
-      0.145 + claspAmt * 0.155,
+      -0.20 + claspAmt * 0.132 - waveAmt * 0.045 + napBlend * 0.095,
+      0.09 + claspAmt * 0.198 + waveAmt * 0.13 - ballMorph * 0.05 + napBlend * 0.085,
+      0.145 + claspAmt * 0.155 + napBlend * 0.085,
     );
     pawL.rotation.set(
-      -0.28 - claspAmt * 1.72 - waveAmt * 2.02 + claspWiggle,
-      claspAmt * 0.48,
-      0.18 + claspAmt * 0.46 + waveAmt * 0.62 + cheerWave,
+      -0.28 - claspAmt * 1.72 - waveAmt * 2.02 + claspWiggle - napBlend * 1.15,
+      claspAmt * 0.48 + napBlend * 0.38,
+      0.18 + claspAmt * 0.46 + waveAmt * 0.62 + cheerWave + napBlend * 0.58,
     );
-    pawL.visible = ballMorph < 0.82;
+    pawL.visible = ballMorph < 0.82 || napBlend > 0.35;
 
     pawR.position.set(
-      0.20 - claspAmt * 0.132 + waveAmt * 0.045,
-      0.09 + claspAmt * 0.198 + waveAmt * 0.13 - ballMorph * 0.05,
-      0.145 + claspAmt * 0.155,
+      0.20 - claspAmt * 0.132 + waveAmt * 0.045 - napBlend * 0.095,
+      0.09 + claspAmt * 0.198 + waveAmt * 0.13 - ballMorph * 0.05 + napBlend * 0.085,
+      0.145 + claspAmt * 0.155 + napBlend * 0.085,
     );
     pawR.rotation.set(
-      -0.28 - claspAmt * 1.72 - waveAmt * 2.02 - claspWiggle,
-      -claspAmt * 0.48,
-      -0.18 - claspAmt * 0.46 - waveAmt * 0.62 - cheerWave,
+      -0.28 - claspAmt * 1.72 - waveAmt * 2.02 - claspWiggle - napBlend * 1.15,
+      -claspAmt * 0.48 - napBlend * 0.38,
+      -0.18 - claspAmt * 0.46 - waveAmt * 0.62 - cheerWave - napBlend * 0.58,
     );
-    pawR.visible = ballMorph < 0.82;
+    pawR.visible = ballMorph < 0.82 || napBlend > 0.35;
 
-    // Tiny feet kick playfully when hopping/waddling
-    const footKick = isHopWalk ? Math.sin(ai.walkBouncePhase) * 0.05 : ai.hopY > 0.05 ? 0.04 : 0;
-    footL.position.set(-0.135, -0.205 + Math.max(0, footKick), 0.095 + footKick * 0.8);
-    footR.position.set(0.135, -0.205 + Math.max(0, -footKick), 0.095 - footKick * 0.8);
+    // Tiny feet kick playfully when hopping/leaping, and tuck snugly inside the round loaf when napping
+    const footKick = isMidLeap ? 0.06 : isHopWalk ? Math.sin(ai.walkBouncePhase) * 0.05 : ai.hopY > 0.05 ? 0.04 : 0;
+    footL.position.set(
+      -0.135 * (1 - napBlend * 0.22),
+      -0.205 + Math.max(0, footKick) + napBlend * 0.04,
+      0.095 + footKick * 0.8 - napBlend * 0.04,
+    );
+    footR.position.set(
+      0.135 * (1 - napBlend * 0.22),
+      -0.205 + Math.max(0, -footKick) + napBlend * 0.04,
+      0.095 - footKick * 0.8 - napBlend * 0.04,
+    );
 
-    // Cute pom-pom tail wags happily behind
-    tailPivot.rotation.y = Math.sin(nowSec * (isLaugh || isClasp ? 8.5 : 3.4)) * 0.35;
-    tailPivot.rotation.x = Math.cos(nowSec * 3.4) * 0.12;
+    // Cute pom-pom tail wags happily when awake, or gives slow sleepy twitches during nap
+    tailPivot.rotation.y = isSpeakerNap
+      ? 0.35 + Math.sin(nowSec * 1.2) * 0.10
+      : Math.sin(nowSec * (isLaugh || isClasp ? 8.5 : 3.4)) * 0.35;
+    tailPivot.rotation.x = isSpeakerNap ? 0.18 : Math.cos(nowSec * 3.4) * 0.12;
 
-    // Ears perk and relax gently with follow-through
-    const earRelax = isCozy ? 0.25 : 0;
+    // Ears perk alert when jumping/playing, and droop softly outward when napping
+    const earRelax = isSpeakerNap ? 0.36 : isCozy ? 0.25 : 0;
     earLPivot.rotation.z = 0.42 + earRelax + earL - headRoll * 0.25;
     earRPivot.rotation.z = -0.42 - earRelax - earR - headRoll * 0.25;
 
-    // Eyes: glossy button gaze / fast blink squish / cozy -  - squint
+    // Eyes: glossy button gaze / cozy -  - squint / peaceful sleeping ◡  ◡ lids
     eyeLPivot.rotation.set(eyePitch, eyeYaw, 0);
     eyeRPivot.rotation.set(eyePitch, eyeYaw, 0);
     const blinkSquish = ai.blinkProgress > 0 ? Math.max(0.08, 1 - Math.sin(ai.blinkProgress)) : 1;
     eyeLPivot.scale.y = blinkSquish;
     eyeRPivot.scale.y = blinkSquish;
 
-    eyeGroupOpen.visible = !isCozy;
+    eyeGroupOpen.visible = !isCozy && !isSpeakerNap;
     eyeGroupSquint.visible = isCozy;
+    eyeGroupSleep.visible = isSpeakerNap;
+
     // Tiny horizontal puzzled brows pop gently on curious / clasp states
     browGroup.visible = isCurious || isClasp;
     browL.position.y = 0.095 + (isCurious ? 0.012 : 0);
@@ -1003,18 +1400,56 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     browL.rotation.z = isCurious ? 0.14 : 0.05;
     browR.rotation.z = isCurious ? -0.14 : -0.05;
 
-    // Mimetic mouths: open rosy :D laugh/gasp vs cozy wide -ω- vs sweet :3
+    // Mimetic mouths: open rosy :D vs tiny round sleepy "o" snore mouth vs cozy -ω- vs sweet :3
+    const showSnoreMouth = isSpeakerNap && snoreBreath > 0.44 && !isBubblePopWindow;
     const showOpenMouth = isClasp || isLaugh;
     mouthOpen.visible = showOpenMouth;
-    mouthCozy.visible = isCozy;
-    mouthCalm.visible = !showOpenMouth && !isCozy;
+    mouthSnore.visible = showSnoreMouth;
+    mouthCozy.visible = isCozy || (isSpeakerNap && !showSnoreMouth);
+    mouthCalm.visible = !showOpenMouth && !isCozy && !isSpeakerNap;
     if (showOpenMouth) {
       const mScale = isLaugh ? 1.22 + groove * 0.18 : 0.96 + groove * 0.22;
       mouthOpen.scale.set(mScale, mScale, 1);
     }
+    if (showSnoreMouth) {
+      const sM = 0.85 + snoreBreath * 0.38;
+      mouthSnore.scale.set(sM, sM, 1);
+    }
 
-    // Rosy blushes glow slightly warmer when cozy/laughing
-    blushSoftMat.opacity = isCozy || isLaugh ? 0.44 : 0.28;
+    // Rosy blushes glow warmer when cozy, laughing, or napping snugly
+    blushSoftMat.opacity = isCozy || isLaugh || isSpeakerNap ? 0.46 : 0.28;
+
+    // 7. Snoring Visuals inside the Speaker Bore: Glossy Iridescent Snore Bubble + Rising "Z z z"
+    if (napBlend > 0.35 && !isBubblePopWindow) {
+      snoreBubbleAnchor.visible = true;
+      const bubbleWobble = 1 + Math.sin(nowSec * 8.5) * 0.045;
+      const bubbleS = napBlend * (0.28 + snoreBreath * 0.88) * bubbleWobble;
+      snoreBubbleAnchor.scale.set(bubbleS * 1.05, bubbleS * 0.96, bubbleS);
+      snoreBubbleMat.opacity = 0.76 * napBlend;
+    } else {
+      snoreBubbleAnchor.visible = false;
+    }
+
+    snoreZGroup.visible = napBlend > 0.2;
+    if (snoreZGroup.visible) {
+      const zCycleDur = 3.3;
+      for (let i = 0; i < snoreZItems.length; i++) {
+        const item = snoreZItems[i];
+        const p = ((ai.snoreCycle / zCycleDur) + item.offset) % 1;
+        const fadeIn = THREE.MathUtils.smoothstep(p, 0.0, 0.16);
+        const fadeOut = 1 - THREE.MathUtils.smoothstep(p, 0.72, 1.0);
+        const alpha = fadeIn * fadeOut * napBlend * 0.96;
+        const sizeScale = 0.12 + p * 0.16;
+        item.sprite.position.set(
+          0.11 + p * 0.14 + Math.sin(p * Math.PI * 2.2 + i) * 0.055,
+          0.54 + p * 0.46,
+          0.10,
+        );
+        item.sprite.scale.set(sizeScale, sizeScale, 1);
+        item.mat.opacity = alpha;
+        item.mat.rotation = -0.14 + Math.sin(p * Math.PI * 2 + i * 1.1) * 0.18;
+      }
+    }
 
     // Glossy pearlescent `?` question marks pop & bob playfully beside head in `curious` state!
     const qS = Math.max(0.001, qScale);
@@ -1027,10 +1462,11 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     qMarkMini.position.y = 0.68 + Math.cos(nowSec * 3.0) * 0.04;
     qMarkMini.rotation.z = 0.24 - Math.sin(nowSec * 2.2) * 0.08;
 
-    // Grounded contact shadow adapts smoothly to bouncy mochi hops
-    const shadowScale = (1 + ballMorph * 0.14) * Math.max(0.6, 1 - ai.hopY * 0.42);
+    // Grounded contact shadow adapts smoothly to bouncy floor hops, hides in mid-leap, softens inside speaker cradle
+    const shadowScale = ai.scale * (1 + ballMorph * 0.14) * Math.max(0.6, 1 - ai.hopY * 0.42);
     groundShadow.scale.setScalar(shadowScale);
-    shadowMat.opacity = Math.max(0.22, 0.85 - ai.hopY * 0.48);
+    groundShadow.visible = !isMidLeap;
+    shadowMat.opacity = isSpeakerNap ? 0.52 : Math.max(0.22, 0.85 - ai.hopY * 0.48);
   };
 
   return {
@@ -1044,10 +1480,12 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     dispose() {
       disposables.forEach(g => g.dispose());
       shellMats.forEach(m => m.dispose());
+      snoreZItems.forEach(item => item.mat.dispose());
       textures.dispose();
       [
         bodyCoreMat, headCoreMat, pinkMat, noseMat, eyeMat, lineMat, mouthCavMat,
-        blushSoftMat, whiskerMat, pearlQMat, shadowMat, bokehSpriteMat, catHitMat, floorHitMat,
+        blushSoftMat, whiskerMat, pearlQMat, shadowMat, snoreBubbleMat, snoreSpecMat,
+        bokehSpriteMat, catHitMat, floorHitMat,
       ].forEach(m => m.dispose());
     },
   };
