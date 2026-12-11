@@ -44,6 +44,8 @@ body:has(.gemini-layout) { overflow-x: clip; overflow-y: auto; transition: none;
 .gemini-player .gemini-cavity-waves { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .9; }
 .gemini-player[data-playing=false] .cd-spinning { animation-play-state: paused; }
 .gemini-player[data-screen=particles] #floatingUiPlane { visibility: hidden; pointer-events: none; }
+.gemini-player[data-screen=kinetic] .aperture-marquee-layer,
+.gemini-player[data-screen=gallery] .aperture-marquee-layer { display: none; }
 .gemini-player[data-screen=particles] .aura-orb-float > *,
 .gemini-player[data-screen=particles] .acoustic-ripple { display: none; }
 .gemini-player[data-screen=particles] .particle-lyric-scene { text-shadow: 0 1px 0 #ffffff55, 0 2px 8px #ffffff45; }
