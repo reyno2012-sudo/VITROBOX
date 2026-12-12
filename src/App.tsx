@@ -188,20 +188,16 @@ export default function App() {
   // Toggle 16:9 Fullscreen desktop fill
   const toggleFullscreen = async () => {
     setIsVisualConsoleOpen(false);
-    try {
-      if (!document.fullscreenElement && !isFullscreen) {
-        if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
-        }
-        setIsFullscreen(true);
-      } else {
-        if (document.exitFullscreen && document.fullscreenElement) {
-          await document.exitFullscreen();
-        }
-        setIsFullscreen(false);
+    if (!document.fullscreenElement && !isFullscreen) {
+      setIsFullscreen(true);
+      if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
       }
-    } catch {
-      setIsFullscreen((prev) => !prev);
+    } else {
+      setIsFullscreen(false);
+      if (document.exitFullscreen && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
     }
   };
 

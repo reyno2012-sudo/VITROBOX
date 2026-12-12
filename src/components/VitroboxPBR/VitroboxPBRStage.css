@@ -17,7 +17,8 @@
 
 .pbr-player.is-fullscreen .pbr-scene-viewport {
   inset: 0;
-  perspective: none;
+  perspective: 1900px;
+  cursor: default;
 }
 
 /* Layer 1 (Back WebGL) & Layer 3 (Front WebGL) fill the exact same viewport box */

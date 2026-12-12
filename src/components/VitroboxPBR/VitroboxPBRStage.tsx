@@ -1,7 +1,7 @@
 /**
- * [INPUT]: depends on three, React, GeminiCabinet.html, GeminiCavityWaves, ParticleLyricStage, ChamberCat, pbrStudioEnv, pbrMaterials, pbrCabinetGeometry
+ * [INPUT]: depends on three, React, GeminiCabinet.html, GeminiCavityWaves, ParticleLyricStage, pbrStudioEnv, pbrMaterials, pbrCabinetGeometry, pbrWhiteCat
  * [OUTPUT]: exports VitroboxPBRStage (Track B industrial-grade Three.js PBR player stage)
- * [POS]: perspective-locked dual-pass WebGL PBR hardware enclosure + interactive DOM chamber, drop-in compatible with GeminiPlayer props
+ * [POS]: perspective-locked dual-pass WebGL PBR hardware enclosure + unified 3D mochi white cat + interactive DOM chamber across normal and fullscreen modes
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -11,7 +11,6 @@ import * as THREE from 'three';
 import { Minimize2, RotateCcw } from 'lucide-react';
 import type { VitroboxSpeakerProps } from '../VitroboxSpeaker/VitroboxSpeaker';
 import { ParticleLyricStage } from '../VitroboxSpeaker/ParticleLyricStage';
-import ChamberCat from '../ChamberCat.jsx';
 import { cabinetViews, defaultParticleSettings } from '../../visuals/particleSettings';
 import { frameMaterialStyle } from '../../constants/frameMaterials';
 import { globalAudioEngine } from '../../utils/audioEngine';
@@ -94,7 +93,6 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   const cabinetRef = useRef<HTMLDivElement>(null);
 
   const [mediaMount, setMediaMount] = useState<HTMLElement | null>(null);
-  const [sceneMount, setSceneMount] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState({ width: 1200, height: 650 });
   const [rotation, setRotation] = useState({ pitch: 0, yaw: 0 });
   const [dragging, setDragging] = useState(false);
@@ -155,7 +153,6 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   useLayoutEffect(() => {
     const root = cabinetRef.current;
     setMediaMount(root?.querySelector('[data-media-mount]') ?? null);
-    setSceneMount(root?.querySelector('.scene-pivot') ?? null);
   }, []);
 
   useEffect(() => {
@@ -504,7 +501,17 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       currZoom += (targetZoom - currZoom) * lerpFactor;
 
       const baseScale = Math.min((W * 0.83) / 850, (H * 0.82) / 503, 1.28);
-      const scale = cur.isFullscreen ? Math.min(W / 786, H / 439) : baseScale * cur.view.zoom * currZoom;
+      let scale = baseScale * cur.view.zoom * currZoom;
+      if (cur.isFullscreen) {
+        // Account for perspective magnification at z = frontGlassZ so the full glass aperture,
+        // coaxial speakers, and bottom-ledge 3D white cat fit edge-to-edge without edge clipping.
+        const halfWUnits = W / (2 * WORLD_UNIT);
+        const halfHUnits = H / (2 * WORLD_UNIT);
+        const camZ = PERSPECTIVE_PX / WORLD_UNIT;
+        const fsScaleW = (halfWUnits * camZ) / (innerHalfW * camZ + halfWUnits * frontGlassZ);
+        const fsScaleH = (halfHUnits * camZ) / (innerHalfH * camZ + halfHUnits * frontGlassZ);
+        scale = Math.min(fsScaleW, fsScaleH);
+      }
       const tx = cur.isFullscreen ? 0 : cur.view.x * baseScale;
       const ty = cur.isFullscreen ? 0 : cur.view.y * baseScale - 8;
 
@@ -524,28 +531,24 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       const scenePivot = cabinetRef.current?.querySelector<HTMLElement>('.scene-pivot');
       if (scenePivot) {
         scenePivot.style.transform = cur.isFullscreen
-          ? `scale(${W / 786}, ${H / 439})`
+          ? `scale(${scale.toFixed(5)})`
           : `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotateX(${currPitch.toFixed(3)}deg) rotateY(${currYaw.toFixed(3)}deg) scale(${scale.toFixed(5)})`;
       }
 
       // Project the exact 4 inner corners of the 3D front glass opening to clip the DOM chamber
       const clipHost = domClipRef.current;
       if (clipHost) {
-        if (cur.isFullscreen) {
-          clipHost.style.clipPath = 'none';
-        } else {
-          const pts = apertureCorners.map(corner => {
-            projCorner.copy(corner).applyMatrix4(rig.frontRoot.matrixWorld).project(camera);
-            const sx = (projCorner.x * 0.5 + 0.5) * W;
-            const sy = (-projCorner.y * 0.5 + 0.5) * H;
-            return `${sx.toFixed(1)}px ${sy.toFixed(1)}px`;
-          });
-          clipHost.style.clipPath = `polygon(${pts.join(', ')})`;
-        }
+        const pts = apertureCorners.map(corner => {
+          projCorner.copy(corner).applyMatrix4(rig.frontRoot.matrixWorld).project(camera);
+          const sx = (projCorner.x * 0.5 + 0.5) * W;
+          const sy = (-projCorner.y * 0.5 + 0.5) * H;
+          return `${sx.toFixed(1)}px ${sy.toFixed(1)}px`;
+        });
+        clipHost.style.clipPath = `polygon(${pts.join(', ')})`;
       }
 
       // Live speaker visibility, bass Z-excursion & dynamic cavity bounce lighting
-      const showSpeakers = cur.settings.showSpeakers && !cur.isFullscreen;
+      const showSpeakers = cur.settings.showSpeakers;
       rig.speakersGroup.visible = showSpeakers;
       rig.frontGlassWithCutouts.visible = showSpeakers;
       rig.frontGlassSolid.visible = !showSpeakers;
@@ -571,11 +574,11 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       }
       rig.knobRing.rotation.z = knobSpinRef.current;
 
-      // Update true 3D volumetric-fur white mochi cat inside minimalist glass chamber
+      // Update true 3D volumetric-fur white mochi cat inside minimalist glass chamber (unified across windowed & fullscreen)
       whiteCat.update(dt, now / 1000, {
         isPlaying: cur.isPlaying,
         bass: cur.bass,
-        visible: cur.mode === 'minimalist' && !cur.isFullscreen,
+        visible: cur.mode === 'minimalist',
         showSpeakers,
       });
 
@@ -728,7 +731,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         aria-label="Three.js PBR 三维音箱，拖拽旋转，滚轮缩放，点击喇叭脉冲，点击右侧绿色旋钮播放或暂停"
         onKeyDown={handleCabinetKey}
         onPointerDown={event => {
-          if (isFullscreen || event.button !== 0 || (event.target as Element).closest('button,input,label,[data-track-index]')) {
+          if (event.button !== 0 || (event.target as Element).closest('button,input,label,[data-track-index]')) {
             return;
           }
           pointer.current = {
@@ -742,6 +745,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         }}
         onPointerMove={event => {
           pointerMove3DRef.current?.(event.clientX, event.clientY, true);
+          if (isFullscreen) return;
           const last = pointer.current;
           if (!last || last.id !== event.pointerId) return;
           if (!last.captured && Math.hypot(event.clientX - last.startX, event.clientY - last.startY) >= 4) {
@@ -839,25 +843,6 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
             )}
           </>,
           mediaMount,
-        )}
-
-      {/* In Track B PBR mode, minimalist displays the true 3D Pixar white kitten inside WebGL;
-          keep the 2D ChamberCat only when in fullscreen where the 3D cabinet hides. */}
-      {props.mode === 'minimalist' && isFullscreen && sceneMount &&
-        createPortal(
-          <div
-            className="chamber-cat-depth-layer"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              zIndex: 18,
-              transform: 'translateZ(-45px)',
-              transformStyle: 'preserve-3d',
-            }}
-          >
-            <ChamberCat isPlaying={isPlaying} bass={bass} minX={9} maxX={61} zIndex={22} />
-          </div>,
-          sceneMount,
         )}
 
       {isFullscreen && (
