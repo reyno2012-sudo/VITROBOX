@@ -67,7 +67,7 @@ export function HardwareDisplay({
       </div>
     </>}
 
-    {mode === 'ambient' && <div className="cabinet-ambient">
+    {(mode === 'ambient' || mode === 'christmas') && <div className="cabinet-ambient">
       <span className="cabinet-ambient-wordmark">VITROBOX</span>
       <div className="cabinet-spectrum" aria-hidden="true">
         {Array.from({ length: 32 }, (_, index) => {

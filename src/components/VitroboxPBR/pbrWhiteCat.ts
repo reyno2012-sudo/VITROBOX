@@ -1,7 +1,7 @@
 /**
  * [INPUT]: depends on three, CABINET_DIMS from pbrCabinetGeometry, createWhiteCatTextures from pbrWhiteCatTextures
  * [OUTPUT]: exports PBRWhiteCatController, createPBRWhiteCat
- * [POS]: true 3D volumetric 6-shell fluffy snow-white mochi puffball cat (<= 2/3 height, ~0.88 units) inspired by the user's kawaii puffball cats — featuring backlit cotton-fur shells, rosy blushes, glossy glass-button eyes, 5 active mimetic states, plus pause-triggered leap into the bottom-right transparent speaker bore to curl up and snore with a translucent snore bubble and floating Zzz sprites
+ * [POS]: true 3D volumetric 6-shell fluffy snow-white mochi puffball cat (<= 2/3 height, ~0.88 units) inspired by the user's kawaii puffball cats — featuring backlit cotton-fur shells, rosy blushes, glossy glass-button eyes, 5 active mimetic states, optional plush burgundy Santa hat in christmas mode, plus pause-triggered leap into the bottom-right transparent speaker bore to curl up and snore with a translucent snore bubble and floating Zzz sprites
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import * as THREE from 'three';
@@ -35,6 +35,7 @@ export interface CatUpdateInput {
   bpm?: number;
   visible: boolean;
   showSpeakers?: boolean;
+  christmasHat?: boolean;
 }
 
 export interface PBRWhiteCatController {
@@ -245,6 +246,59 @@ function buildPearlQuestionMark(
   return qGroup;
 }
 
+/** Builds a gracefully curved conical Santa hat geometry tapering along a drooping spine curve. */
+function buildCurvedSantaConeGeo(
+  curve: THREE.CatmullRomCurve3,
+  tubularSegs: number,
+  radialSegs: number,
+  baseRadius: number,
+  tipRadius: number,
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const pt = new THREE.Vector3();
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    curve.getPointAt(t, pt);
+    // Gentle plush bell taper from wide cuff to cute narrow tip
+    const r = THREE.MathUtils.lerp(baseRadius, tipRadius, Math.pow(t, 0.85));
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    for (let j = 0; j <= radialSegs; j++) {
+      const theta = (j / radialSegs) * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      v.copy(pt)
+        .addScaledVector(N, cosT * r)
+        .addScaledVector(B, sinT * r);
+      positions.push(v.x, v.y, v.z);
+      uvs.push(j / radialSegs, t);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1);
+      const d = i * stride + (j + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface BokehMote {
   sprite: THREE.Sprite;
   x: number;
@@ -387,6 +441,19 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     depthWrite: false,
   });
 
+  // Plush burgundy-crimson knit velvet material for the optional Christmas mini Santa hat
+  const santaVelvetMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#a6182e'),
+    emissive: new THREE.Color('#420610'),
+    emissiveIntensity: 0.24,
+    roughness: 0.84,
+    metalness: 0.02,
+    sheen: 1.0,
+    sheenRoughness: 0.44,
+    sheenColor: new THREE.Color('#ff8aa0'),
+    envMapIntensity: 0.65,
+  });
+
   // =========================================================================
   // 2. SNOW-WHITE MOCHI PUFFBALL CAT RIG (Compact Height ~0.88 units <= 2/3!)
   // =========================================================================
@@ -499,6 +566,38 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
   earRPivot.rotation.set(0.06, 0.18, -0.42);
   earRPivot.add(buildMiniPlushEar(bodyCoreMat, pinkMat, shellMats, disposables));
   headCenter.add(earRPivot);
+
+  // 2d-xmas. Optional Mini Plush Burgundy Santa Hat (strictly visible ONLY in christmas mode!)
+  // Perched jauntily between the two pink ears so both ears stay adorably visible.
+  const santaHatGroup = new THREE.Group();
+  santaHatGroup.position.set(0.0, 0.228, 0.014);
+  santaHatGroup.rotation.set(-0.08, 0, -0.15);
+  santaHatGroup.visible = false;
+  headCenter.add(santaHatGroup);
+
+  const hatCuffGeo = track(new THREE.TorusGeometry(0.132, 0.040, 14, 28));
+  hatCuffGeo.rotateX(Math.PI / 2);
+  hatCuffGeo.scale(1.06, 0.92, 0.96);
+  santaHatGroup.add(new THREE.Mesh(hatCuffGeo, bodyCoreMat));
+  attachVolumetricFurShells(santaHatGroup, hatCuffGeo, 0.024, 48, shellMats);
+
+  const hatConeCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.0, 0.012, 0.0),
+    new THREE.Vector3(0.014, 0.115, -0.008),
+    new THREE.Vector3(0.068, 0.198, -0.014),
+    new THREE.Vector3(0.152, 0.205, -0.005),
+    new THREE.Vector3(0.214, 0.138, 0.014),
+  ]);
+  const hatConeGeo = track(buildCurvedSantaConeGeo(hatConeCurve, 22, 20, 0.132, 0.016));
+  const hatConeMesh = new THREE.Mesh(hatConeGeo, santaVelvetMat);
+  santaHatGroup.add(hatConeMesh);
+
+  const santaPomPivot = new THREE.Group();
+  santaPomPivot.position.set(0.218, 0.128, 0.016);
+  santaHatGroup.add(santaPomPivot);
+  const pomGeo = track(new THREE.SphereGeometry(0.048, 18, 14));
+  santaPomPivot.add(new THREE.Mesh(pomGeo, bodyCoreMat));
+  attachVolumetricFurShells(santaPomPivot, pomGeo, 0.024, 44, shellMats);
 
   // 2e. Iconic Glossy Dark Button Eyes + Cute Expressive Brows + Cozy Closed Squint (-  -)
   const eyeGroupOpen = new THREE.Group();
@@ -778,6 +877,7 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
   const sEyeYaw = new Spring(0, 150, 16.0);
   const sEyePitch = new Spring(0, 150, 16.0);
   const sNapBlend = new Spring(0, 52, 9.5); // Smooth blend into curled speaker-bore snoring pose
+  const sHatBob = new Spring(0, 95, 6.2); // Playful secondary bounce for the mini Santa hat pom-pom!
 
   type MochiState =
     | 'claspJoy'
@@ -1382,6 +1482,22 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
     earLPivot.rotation.z = 0.42 + earRelax + earL - headRoll * 0.25;
     earRPivot.rotation.z = -0.42 - earRelax - earR - headRoll * 0.25;
 
+    // Optional mini plush Santa hat in Christmas mode (bouncy pom-pom follows hops, groove & snoring!)
+    const wearSantaHat = Boolean(input.christmasHat);
+    santaHatGroup.visible = wearSantaHat;
+    if (wearSantaHat) {
+      const hatTargetBob =
+        -ai.hopVel * 0.018 +
+        groove * 0.036 +
+        (isSpeakerNap ? snoreBreath * 0.022 : 0) +
+        (isLaugh ? Math.sin(nowSec * 9.5) * 0.028 : 0);
+      const hatBob = sHatBob.step(hatTargetBob, dt);
+      santaHatGroup.rotation.z = -0.15 - headRoll * 0.22 + hatBob * 1.1;
+      santaPomPivot.position.set(0.218 + hatBob * 0.16, 0.128 + hatBob * 0.65, 0.016);
+      const pomSquish = 1 + Math.abs(hatBob) * 0.85;
+      santaPomPivot.scale.set(1 / Math.sqrt(pomSquish), pomSquish, 1 / Math.sqrt(pomSquish));
+    }
+
     // Eyes: glossy button gaze / cozy -  - squint / peaceful sleeping ◡  ◡ lids
     eyeLPivot.rotation.set(eyePitch, eyeYaw, 0);
     eyeRPivot.rotation.set(eyePitch, eyeYaw, 0);
@@ -1485,7 +1601,7 @@ export function createPBRWhiteCat(): PBRWhiteCatController {
       [
         bodyCoreMat, headCoreMat, pinkMat, noseMat, eyeMat, lineMat, mouthCavMat,
         blushSoftMat, whiskerMat, pearlQMat, shadowMat, snoreBubbleMat, snoreSpecMat,
-        bokehSpriteMat, catHitMat, floorHitMat,
+        santaVelvetMat, bokehSpriteMat, catHitMat, floorHitMat,
       ].forEach(m => m.dispose());
     },
   };

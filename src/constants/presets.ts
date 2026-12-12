@@ -1,8 +1,10 @@
 import { Track } from '../types';
 import { BAD_GUY_TRACK } from './badGuy';
 import { CHINA_REGGAETON_TRACK } from './chinaReggaeton';
+import { LAST_CHRISTMAS_TRACK } from './lastChristmas';
 
 export const PRESET_TRACKS: Track[] = [
+  LAST_CHRISTMAS_TRACK,
   CHINA_REGGAETON_TRACK,
   BAD_GUY_TRACK,
   {

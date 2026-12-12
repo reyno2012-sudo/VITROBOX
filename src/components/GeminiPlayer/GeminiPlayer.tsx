@@ -155,7 +155,7 @@ export function GeminiPlayer(props: VitroboxSpeakerProps & { entryPulse?: number
   useLayoutEffect(() => {
     cabinet.current?.querySelectorAll<HTMLElement>('.mode-view').forEach(node => {
       const id = node.id.replace('mode-view-', '');
-      const visible = id === (screen === 'ambient' ? 'brand' : screen);
+      const visible = id === (screen === 'ambient' || screen === 'christmas' ? 'brand' : screen);
       node.classList.toggle('hidden', !visible);
       node.classList.toggle('flex', visible && ['album', 'kinetic', 'brand'].includes(id));
     });

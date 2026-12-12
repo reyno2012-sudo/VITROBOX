@@ -21,7 +21,7 @@ export interface ParticleSettings {
   showSpeakers: boolean;
   backgroundImage: string | null;
   backgroundOpacity: number;
-  displayMode: 'particles' | 'album' | 'kinetic' | 'gallery' | 'ambient';
+  displayMode: 'particles' | 'album' | 'kinetic' | 'gallery' | 'ambient' | 'christmas';
   cameraView: 'front' | 'angle' | 'depth' | 'left' | 'right';
   cameraZoom: number;
   glassSheen: number;
@@ -51,7 +51,7 @@ export const defaultParticleSettings: ParticleSettings = {
   showSpeakers: true,
   backgroundImage: null,
   backgroundOpacity: 0.28,
-  displayMode: 'album',
+  displayMode: 'christmas',
   cameraView: 'front',
   cameraZoom: 1,
   glassSheen: 0.59,
@@ -59,6 +59,7 @@ export const defaultParticleSettings: ParticleSettings = {
 };
 
 export const displayModes = [
+  ['christmas', '圣诞'],
   ['album', '唱片'],
   ['particles', '粒子'],
   ['kinetic', '灵动'],

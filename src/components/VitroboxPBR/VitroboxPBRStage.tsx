@@ -1,7 +1,7 @@
 /**
- * [INPUT]: depends on three, React, GeminiCabinet.html, GeminiCavityWaves, ParticleLyricStage, pbrStudioEnv, pbrMaterials, pbrCabinetGeometry, pbrWhiteCat
+ * [INPUT]: depends on three, React, GeminiCabinet.html, GeminiCavityWaves, ParticleLyricStage, pbrStudioEnv, pbrMaterials, pbrCabinetGeometry, pbrWhiteCat, pbrChristmasScene
  * [OUTPUT]: exports VitroboxPBRStage (Track B industrial-grade Three.js PBR player stage)
- * [POS]: perspective-locked dual-pass WebGL PBR hardware enclosure + unified 3D mochi white cat + interactive DOM chamber across normal and fullscreen modes
+ * [POS]: perspective-locked dual-pass WebGL PBR hardware enclosure + unified 3D mochi white cat + 3D Nordic Christmas Snowglobe diorama + interactive DOM chamber across normal and fullscreen modes
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -27,6 +27,7 @@ import {
 import { applyFinishToMaterials, createPBRMaterialPack, PBR_FINISH_PRESETS } from './pbrMaterials';
 import { buildPBRCabinetRig, CABINET_DIMS } from './pbrCabinetGeometry';
 import { createPBRWhiteCat } from './pbrWhiteCat';
+import { createPBRChristmasScene } from './pbrChristmasScene';
 import '../GeminiPlayer/GeminiOriginal.css';
 import '../GeminiPlayer/GeminiPlayer.css';
 import './VitroboxPBRStage.css';
@@ -105,6 +106,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   const screen = props.mode === 'minimalist' ? 'ambient' : settings.displayMode;
 
   const bass = Math.min(1, Math.max(audioAnalysis.bass, manualPulse) * bassMultiplier);
+  const treble = Math.min(1, audioAnalysis.treble);
   const palette = AURA_PALETTES[theme] ?? AURA_PALETTES.warm_amber;
   const finishId = frameMaterial?.id ?? 'graphite';
 
@@ -118,11 +120,13 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     size,
     view,
     bass,
+    treble,
     isPlaying,
     finishId,
     backgroundColor,
     palette,
     mode,
+    screen,
     onTogglePlay,
   });
   useLayoutEffect(() => {
@@ -135,18 +139,23 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       size,
       view,
       bass,
+      treble,
       isPlaying,
       finishId,
       backgroundColor,
       palette,
       mode,
+      screen,
       onTogglePlay,
     };
   });
 
-  // Reference to Three.js raycast helpers created in WebGL effect
-  const raycastClickRef = useRef<((clientX: number, clientY: number) => 'play' | 'pulse' | 'cat' | 'cat-floor' | null) | null>(null);
+  // Reference to Three.js raycast & FX helpers created in WebGL effect
+  const raycastClickRef = useRef<
+    ((clientX: number, clientY: number) => 'play' | 'pulse' | 'cat' | 'cat-floor' | 'christmas-tree' | 'christmas-gift' | null) | null
+  >(null);
   const pointerMove3DRef = useRef<((clientX: number, clientY: number, active: boolean) => void) | null>(null);
+  const shakeSnowRef = useRef<((impulse: number) => void) | null>(null);
   const updateEnvRef = useRef<((roomHex: string) => void) | null>(null);
   const updateFinishRef = useRef<(() => void) | null>(null);
 
@@ -249,7 +258,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       { duration: 400, easing: 'cubic-bezier(.22,1,.36,1)' },
     );
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const id of ['albumModeLyricEN', 'galleryLiveLyric']) {
+      for (const id of ['albumModeLyricEN', 'galleryLiveLyric', 'brandLiveLyric']) {
         const node = root.querySelector<HTMLElement>('#' + id);
         node?.getAnimations().forEach(animation => animation.cancel());
         if (text) {
@@ -265,7 +274,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   useLayoutEffect(() => {
     cabinetRef.current?.querySelectorAll<HTMLElement>('.mode-view').forEach(node => {
       const id = node.id.replace('mode-view-', '');
-      const visible = id === (screen === 'ambient' ? 'brand' : screen);
+      const visible = id === (screen === 'ambient' || screen === 'christmas' ? 'brand' : screen);
       node.classList.toggle('hidden', !visible);
       node.classList.toggle('flex', visible && ['album', 'kinetic', 'brand'].includes(id));
     });
@@ -342,23 +351,28 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     const mats = createPBRMaterialPack(blastMaps, brushedMap, knurlMap, engravingTex, groundShadowTex);
     const rig = buildPBRCabinetRig(mats);
     const whiteCat = createPBRWhiteCat();
+    const christmasScene = createPBRChristmasScene();
+    rig.frontRoot.add(christmasScene.root);
     rig.frontRoot.add(whiteCat.root);
     backScene.add(rig.backRoot);
     frontScene.add(rig.frontRoot);
 
     const syncFinish = () => {
       const cur = liveRef.current;
+      const isChristmas = cur.screen === 'christmas';
+      const tlLightHex = isChristmas ? '#7cc8ff' : cur.palette[4];
+      const brLightHex = isChristmas ? '#ffae58' : cur.palette[5];
       applyFinishToMaterials(
         mats,
         cur.finishId,
-        cur.palette[0],
-        cur.palette[4],
-        cur.palette[5],
+        isChristmas ? '#142636' : cur.palette[0],
+        tlLightHex,
+        brLightHex,
         cur.settings.glassSheen,
         cur.backgroundColor,
       );
-      rig.cavityLightTL.color.set(cur.palette[4]);
-      rig.cavityLightBR.color.set(cur.palette[5]);
+      rig.cavityLightTL.color.set(tlLightHex);
+      rig.cavityLightBR.color.set(brLightHex);
 
       const nextEngravingColor = PBR_FINISH_PRESETS[cur.finishId]?.engravingColor ?? '#3ee074';
       const nextTex = createSideEngravingTexture(nextEngravingColor);
@@ -370,6 +384,11 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     syncFinish();
 
     updateFinishRef.current = syncFinish;
+    shakeSnowRef.current = (impulse: number) => {
+      if (liveRef.current.screen === 'christmas') {
+        christmasScene.shakeSnow(impulse);
+      }
+    };
     updateEnvRef.current = (roomHex: string) => {
       const nextEnv = createStudioEnvironment(renderer, roomHex);
       backScene.environment = nextEnv;
@@ -379,7 +398,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       syncFinish();
     };
 
-    // Raycaster for clicking the 3D right-flank rotary knob, coaxial speakers, or 3D white kitten
+    // Raycaster for clicking the 3D right-flank rotary knob, coaxial speakers, Christmas tree/gifts, or 3D white kitten
     const raycaster = new THREE.Raycaster();
     const ndcPointer = new THREE.Vector2();
     const localHitPt = new THREE.Vector3();
@@ -394,7 +413,9 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     };
 
     pointerMove3DRef.current = (clientX: number, clientY: number, active: boolean) => {
-      if (!active || liveRef.current.mode !== 'minimalist') {
+      const curScreen = liveRef.current.screen;
+      const catVisible = curScreen === 'ambient' || curScreen === 'christmas';
+      if (!active || !catVisible) {
         whiteCat.setPointerTarget(0, 0, false, false);
         return;
       }
@@ -413,13 +434,32 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
 
     raycastClickRef.current = (clientX: number, clientY: number) => {
       if (!updateNdc(clientX, clientY)) return null;
+      const curScreen = liveRef.current.screen;
+      const catVisible = curScreen === 'ambient' || curScreen === 'christmas';
+      const isChristmas = curScreen === 'christmas';
 
-      // In minimalist mode, prioritize clicking the 3D white kitten or spawning a bubble on the glass ledge
-      if (liveRef.current.mode === 'minimalist') {
+      // Prioritize clicking the 3D white kitten in both ambient & christmas modes
+      if (catVisible) {
         const catHits = raycaster.intersectObjects(whiteCat.catHitObjects, false);
         if (catHits.length > 0) {
           whiteCat.triggerCatInteract();
+          if (isChristmas) christmasScene.shakeSnow(0.32);
           return 'cat';
+        }
+      }
+
+      // In christmas mode, clicking gift boxes pops their lids + cheers the Santa-hat cat; clicking the tree sends a golden fairy-light wave!
+      if (isChristmas) {
+        const giftHits = raycaster.intersectObjects(christmasScene.giftHitMeshes, false);
+        if (giftHits.length > 0) {
+          christmasScene.triggerGiftPop();
+          whiteCat.triggerCatInteract();
+          return 'christmas-gift';
+        }
+        const treeHits = raycaster.intersectObject(christmasScene.treeHitMesh, false);
+        if (treeHits.length > 0) {
+          christmasScene.triggerTreeWave();
+          return 'christmas-tree';
         }
       }
 
@@ -434,7 +474,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       const knobHits = raycaster.intersectObject(rig.knobInteractive, true);
       if (knobHits.length > 0) return 'play';
 
-      if (liveRef.current.mode === 'minimalist') {
+      if (catVisible) {
         const floorHits = raycaster.intersectObject(whiteCat.floorHitMesh, false);
         if (floorHits.length > 0) {
           localHitPt.copy(floorHits[0].point);
@@ -574,12 +614,22 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       }
       rig.knobRing.rotation.z = knobSpinRef.current;
 
-      // Update true 3D volumetric-fur white mochi cat inside minimalist glass chamber (unified across windowed & fullscreen)
+      // Update true 3D Nordic Christmas Snowglobe & unified volumetric-fur white mochi cat (identical in windowed & fullscreen!)
+      const isChristmasScreen = cur.screen === 'christmas';
+      const showCat = cur.screen === 'ambient' || isChristmasScreen;
+      christmasScene.update(dt, now / 1000, {
+        visible: isChristmasScreen,
+        isPlaying: cur.isPlaying,
+        bass: cur.bass,
+        treble: cur.treble,
+      });
       whiteCat.update(dt, now / 1000, {
         isPlaying: cur.isPlaying,
         bass: cur.bass,
-        visible: cur.mode === 'minimalist',
+        bpm: isChristmasScreen ? 108 : 112,
+        visible: showCat,
         showSpeakers,
+        christmasHat: isChristmasScreen,
       });
 
       // Pass 1: Render rear hardware unibody, inner anodized walls, side knob & grounded shadow -> backCanvas
@@ -599,8 +649,10 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       cancelAnimationFrame(animId);
       raycastClickRef.current = null;
       pointerMove3DRef.current = null;
+      shakeSnowRef.current = null;
       updateEnvRef.current = null;
       updateFinishRef.current = null;
+      christmasScene.dispose();
       whiteCat.dispose();
       rig.dispose();
       mats.dispose();
@@ -620,10 +672,10 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     updateEnvRef.current?.(backgroundColor);
   }, [backgroundColor]);
 
-  // React to metal finish, AURA theme, and GLASS slider changes immediately
+  // React to metal finish, AURA theme, screen mode, and GLASS slider changes immediately
   useEffect(() => {
     updateFinishRef.current?.();
-  }, [finishId, theme, settings.glassSheen, backgroundColor]);
+  }, [finishId, theme, screen, settings.glassSheen, backgroundColor]);
 
   function animatePulse(duration = 550) {
     cancelAnimationFrame(pulseFrame.current);
@@ -639,10 +691,14 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   function pulse() {
     globalAudioEngine.playBassPulse();
     animatePulse();
+    shakeSnowRef.current?.(0.95);
   }
 
   useEffect(() => {
-    if (props.entryPulse) animatePulse(1400);
+    if (props.entryPulse) {
+      animatePulse(1400);
+      shakeSnowRef.current?.(0.85);
+    }
   }, [props.entryPulse]);
 
   function handleCabinetClick(event: MouseEvent<HTMLDivElement>) {
@@ -758,6 +814,10 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
           const dy = event.clientY - last.y;
           last.x = event.clientX;
           last.y = event.clientY;
+          const dragSpeed = Math.hypot(dx, dy);
+          if (dragSpeed > 2.2) {
+            shakeSnowRef.current?.(Math.min(1.15, dragSpeed * 0.042));
+          }
           setRotation(previous => ({
             yaw: Math.max(-62, Math.min(62, previous.yaw + dx * 0.35)),
             pitch: Math.max(-32, Math.min(28, previous.pitch - dy * 0.28)),
