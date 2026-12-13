@@ -133,7 +133,7 @@ export function GeminiPlayer(props: VitroboxSpeakerProps & { entryPulse?: number
     const values: Record<string, string> = {
       albumModeLyricEN: text,
       galleryLiveLyric: text,
-      brandLiveLyric: translation || text,
+      brandLiveLyric: screen === 'christmas' ? text : (translation || text),
     };
     lines.forEach((line, index) => { values['kineticLine' + (index + 1)] = line; });
     for (const [id, value] of Object.entries(values)) {
@@ -151,7 +151,7 @@ export function GeminiPlayer(props: VitroboxSpeakerProps & { entryPulse?: number
           { duration: 320, easing: 'cubic-bezier(.22,1,.36,1)' });
       }
     }
-  }, [activeLyric]);
+  }, [activeLyric, screen]);
   useLayoutEffect(() => {
     cabinet.current?.querySelectorAll<HTMLElement>('.mode-view').forEach(node => {
       const id = node.id.replace('mode-view-', '');

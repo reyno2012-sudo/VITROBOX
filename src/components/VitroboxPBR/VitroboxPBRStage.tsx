@@ -243,7 +243,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     const values: Record<string, string> = {
       albumModeLyricEN: text,
       galleryLiveLyric: text,
-      brandLiveLyric: translation || text,
+      brandLiveLyric: screen === 'christmas' ? text : (translation || text),
     };
     lines.forEach((line, index) => {
       values['kineticLine' + (index + 1)] = line;
@@ -269,7 +269,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         }
       }
     }
-  }, [activeLyric]);
+  }, [activeLyric, screen]);
 
   useLayoutEffect(() => {
     cabinetRef.current?.querySelectorAll<HTMLElement>('.mode-view').forEach(node => {

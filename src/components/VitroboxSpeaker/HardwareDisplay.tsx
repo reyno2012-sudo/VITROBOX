@@ -81,7 +81,7 @@ export function HardwareDisplay({
 
     {activeLyric?.text.trim() && <div className="cabinet-display-lyric" data-lyric-time={activeLyric.time}>
       <span>{activeLyric.text}</span>
-      {activeLyric.translation && <small>{activeLyric.translation}</small>}
+      {mode !== 'christmas' && activeLyric.translation && <small>{activeLyric.translation}</small>}
     </div>}
   </div>;
 }
