@@ -323,8 +323,8 @@
       top: 32px;
       transform: translateZ(-60px);
       background:
-        radial-gradient(circle 230px at 18% 36%, var(--halo-tl) 0%, transparent 72%),
-        radial-gradient(circle 210px at 80% 68%, var(--halo-br) 0%, transparent 72%),
+        radial-gradient(circle 210px at 16% 34%, var(--halo-tl) 0%, transparent 72%),
+        radial-gradient(circle 210px at 84% 74%, var(--halo-br) 0%, transparent 72%),
         radial-gradient(ellipse at 50% 48%, var(--cavity-bg-1) 0%, var(--cavity-bg-2) 68%, #9aaab2 100%);
       box-shadow:
         inset 0 0 48px rgba(0,0,0,0.38),
@@ -509,12 +509,12 @@
       cursor: pointer;
     }
 
-    /* 左上扬声器位置 */
+    /* 左上扬声器位置（与右下扬声器 196px 直径及支架宽度统一） */
     .gemini-player .woofer-tl {
-      width: 216px;
-      height: 216px;
-      left: 58px;
-      top: 72px;
+      width: 196px;
+      height: 196px;
+      left: 54px;
+      top: 82px;
       transform: translateZ(62px);
     }
 
@@ -530,9 +530,9 @@
     /* 连接内壁的黑色磨砂横梁支架 */
     .gemini-player .woofer-bridge-left {
       position: absolute;
-      width: 38px;
-      height: 36px;
-      left: -28px;
+      width: 36px;
+      height: 34px;
+      left: -26px;
       top: 50%;
       transform: translateY(-50%) translateZ(-4px);
       background: linear-gradient(180deg, #24262b 0%, #141518 55%, #0a0b0d 100%);

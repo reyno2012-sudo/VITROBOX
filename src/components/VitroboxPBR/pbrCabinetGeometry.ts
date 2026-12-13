@@ -24,7 +24,7 @@ export const CABINET_DIMS = {
   innerHalfH: 2.195,
   frontGlassZ: 0.595,
   rearGlassZ: -0.595,
-  wooferTL: { x: -2.59, y: 0.715, r: 1.08, side: 'left' as const },
+  wooferTL: { x: -2.73, y: 0.715, r: 0.98, side: 'left' as const },
   wooferBR: { x: 2.73, y: -1.155, r: 0.98, side: 'right' as const },
 } as const;
 
@@ -391,7 +391,7 @@ export function buildPBRCabinetRig(mats: PBRMaterialPack): PBRCabinetRig {
 
   // Dynamic interior cavity bounce lights driven by active AURA theme colors
   const cavityLightTL = new THREE.PointLight('#38bdf8', 5.2, 11, 1.55);
-  cavityLightTL.position.set(-2.3, 0.75, -0.05);
+  cavityLightTL.position.set(-2.4, 0.72, -0.05);
   backRoot.add(cavityLightTL);
 
   const cavityLightBR = new THREE.PointLight('#fb923c', 4.6, 11, 1.55);

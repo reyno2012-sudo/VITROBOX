@@ -86,8 +86,8 @@
     inset 0 0 22px rgba(0, 0, 0, 0.18),
     inset 0 0 6px rgba(0, 0, 0, 0.25);
   background:
-    radial-gradient(circle 230px at 18% 36%, var(--halo-tl) 0%, transparent 72%),
-    radial-gradient(circle 210px at 80% 68%, var(--halo-br) 0%, transparent 72%),
+    radial-gradient(circle 210px at 16% 34%, var(--halo-tl) 0%, transparent 72%),
+    radial-gradient(circle 210px at 84% 74%, var(--halo-br) 0%, transparent 72%),
     radial-gradient(ellipse at 50% 48%, rgba(232, 240, 244, 0.88) 0%, rgba(208, 221, 228, 0.82) 70%, rgba(176, 192, 200, 0.78) 100%);
 }
 
@@ -118,8 +118,8 @@
     radial-gradient(ellipse 150px 92px at 0% 100%, rgba(214, 236, 255, 0.24) 0%, transparent 72%),
     radial-gradient(ellipse 150px 92px at 100% 100%, rgba(255, 226, 186, 0.20) 0%, transparent 72%),
     /* Cool winter moonlight behind top-left speaker + cozy fireplace amber behind bottom-right speaker */
-    radial-gradient(circle 250px at 18% 34%, rgba(112, 194, 255, 0.36) 0%, transparent 70%),
-    radial-gradient(circle 235px at 82% 74%, rgba(246, 162, 76, 0.42) 0%, transparent 70%),
+    radial-gradient(circle 235px at 16% 34%, rgba(112, 194, 255, 0.36) 0%, transparent 70%),
+    radial-gradient(circle 235px at 84% 74%, rgba(246, 162, 76, 0.42) 0%, transparent 70%),
     /* Subtle warm champagne backlight halo behind the Nordic spruce tree */
     radial-gradient(circle 190px at 60% 68%, rgba(255, 212, 134, 0.16) 0%, transparent 72%),
     /* Deep Nordic winter night slate-pine gradient */
@@ -164,7 +164,7 @@
   justify-content: flex-start;
   padding-top: 16px;
   gap: 6px;
-  padding-left: 256px;
+  padding-left: 236px;
   padding-right: 44px;
 }
 

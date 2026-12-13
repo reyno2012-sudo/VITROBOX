@@ -81,8 +81,8 @@
 
       <!-- 4. 后方发光匀光背板 (Z = -60px) + 喇叭孔正后方的炫彩流光球与动态声波 Canvas -->
       <div class="rear-diffuser-plate">
-        <!-- 左上喇叭圆孔正后方的粉紫/冰蓝双色流体光球 -->
-        <div class="aura-orb-float absolute left-[52px] top-[46px] w-[225px] h-[225px] rounded-full pointer-events-none"
+        <!-- 左上喇叭圆孔正后方的粉紫/冰蓝双色流体光球（与右下喇叭 205px 尺寸统一） -->
+        <div class="aura-orb-float absolute left-[18px] top-[46px] w-[205px] h-[205px] rounded-full pointer-events-none"
              style="background: linear-gradient(135deg, #f472b6 0%, #c084fc 38%, #38bdf8 78%, #2dd4bf 100%); filter: blur(10px); opacity: 0.92; box-shadow: 0 0 50px rgba(56, 189, 248, 0.8);">
           <div class="w-full h-full rounded-full border-4 border-white/40 opacity-60"></div>
         </div>
@@ -121,7 +121,7 @@
         <!-- 【模式 1：经典黑胶/CD 唱片模式】 -->
         <div id="mode-view-album" class="mode-view absolute inset-0 flex items-center justify-center transition-opacity duration-500 z-10">
           <!-- 左上喇叭孔中心显示设备本地的 24 小时时钟。 -->
-          <div class="absolute left-[84px] top-[98px] w-[100px] h-[100px] flex flex-col items-center justify-center text-center pointer-events-none" style="transform: translateZ(6px);">
+          <div class="absolute left-[70px] top-[98px] w-[100px] h-[100px] flex flex-col items-center justify-center text-center pointer-events-none" style="transform: translateZ(6px);">
             <div class="text-[11px] font-black tracking-[0.2em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">HI-RES</div>
             <time id="apertureClock" aria-label="设备本地时间" class="text-[22px] font-black text-white leading-none my-0.5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">--:--</time>
           </div>
