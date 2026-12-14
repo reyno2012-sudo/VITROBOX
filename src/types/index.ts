@@ -31,4 +31,11 @@ export interface AudioAnalysis {
   treble: number; // 0..1
   energy: number; // 0..1
   frequencyData: Uint8Array;
+  subBass?: number; // 0..1 true 28-95Hz sub-bass energy
+  transient?: number; // 0..1 beat/kick onset punch above rolling floor
+  leftBass?: number; // 0..1 stereo Left channel rhythmic bass drive
+  rightBass?: number; // 0..1 stereo Right channel rhythmic bass drive
+  leftPressure?: number; // -1..1 instantaneous low-passed stereo Left pressure (push/pull)
+  rightPressure?: number; // -1..1 instantaneous low-passed stereo Right pressure (push/pull)
+  flutter?: number; // 0..1 acoustic cone micro-shimmer intensity
 }

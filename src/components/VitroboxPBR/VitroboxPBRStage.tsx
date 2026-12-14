@@ -1,7 +1,7 @@
 /**
- * [INPUT]: depends on three, React, GeminiCabinet.html, GeminiCavityWaves, ParticleLyricStage, pbrStudioEnv, pbrMaterials, pbrCabinetGeometry, pbrWhiteCat, pbrChristmasScene
+ * [INPUT]: depends on three, React, GeminiCabinet.html, GeminiCavityWaves, ParticleLyricStage, pbrStudioEnv, pbrMaterials, pbrCabinetGeometry, pbrWhiteCat, pbrChristmasScene, pbrSpeakerPhysics
  * [OUTPUT]: exports VitroboxPBRStage (Track B industrial-grade Three.js PBR player stage)
- * [POS]: perspective-locked dual-pass WebGL PBR hardware enclosure + unified 3D mochi white cat + 3D Nordic Christmas Snowglobe diorama + interactive DOM chamber across normal and fullscreen modes
+ * [POS]: perspective-locked dual-pass WebGL PBR hardware enclosure + stereo spring-damper acoustic woofers + unified 3D mochi white cat + 3D Nordic Christmas Snowglobe diorama + interactive DOM chamber across normal and fullscreen modes
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -28,6 +28,7 @@ import { applyFinishToMaterials, createPBRMaterialPack, PBR_FINISH_PRESETS } fro
 import { buildPBRCabinetRig, CABINET_DIMS } from './pbrCabinetGeometry';
 import { createPBRWhiteCat } from './pbrWhiteCat';
 import { createPBRChristmasScene } from './pbrChristmasScene';
+import { createStereoDriverPhysics } from './pbrSpeakerPhysics';
 import '../GeminiPlayer/GeminiOriginal.css';
 import '../GeminiPlayer/GeminiPlayer.css';
 import './VitroboxPBRStage.css';
@@ -121,6 +122,8 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     view,
     bass,
     treble,
+    bassMultiplier,
+    audioAnalysis,
     isPlaying,
     finishId,
     backgroundColor,
@@ -140,6 +143,8 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       view,
       bass,
       treble,
+      bassMultiplier,
+      audioAnalysis,
       isPlaying,
       finishId,
       backgroundColor,
@@ -156,6 +161,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   >(null);
   const pointerMove3DRef = useRef<((clientX: number, clientY: number, active: boolean) => void) | null>(null);
   const shakeSnowRef = useRef<((impulse: number) => void) | null>(null);
+  const speakerKickRef = useRef<((strength?: number) => void) | null>(null);
   const updateEnvRef = useRef<((roomHex: string) => void) | null>(null);
   const updateFinishRef = useRef<(() => void) | null>(null);
 
@@ -352,6 +358,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     const rig = buildPBRCabinetRig(mats);
     const whiteCat = createPBRWhiteCat();
     const christmasScene = createPBRChristmasScene();
+    const speakerPhysics = createStereoDriverPhysics();
     rig.frontRoot.add(christmasScene.root);
     rig.frontRoot.add(whiteCat.root);
     backScene.add(rig.backRoot);
@@ -371,6 +378,9 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         cur.settings.glassSheen,
         cur.backgroundColor,
       );
+      for (const woofer of rig.woofers) {
+        woofer.diaphragmMat.uniforms.uSheen.value = cur.settings.glassSheen;
+      }
       rig.cavityLightTL.color.set(tlLightHex);
       rig.cavityLightBR.color.set(brLightHex);
 
@@ -384,6 +394,9 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     syncFinish();
 
     updateFinishRef.current = syncFinish;
+    speakerKickRef.current = (strength = 1.0) => {
+      speakerPhysics.injectManualPulse(strength);
+    };
     shakeSnowRef.current = (impulse: number) => {
       if (liveRef.current.screen === 'christmas') {
         christmasScene.shakeSnow(impulse);
@@ -594,19 +607,34 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       rig.frontGlassSolid.visible = !showSpeakers;
       rig.groundShadowMesh.visible = !cur.isFullscreen && currPitch < 14;
 
-      const excursion = cur.bass * 0.125; // up to 12.5mm optical excursion
-      const radScale = 1 + cur.bass * 0.032;
-      mats.concaveGlassDiaphragm.uniforms.uBass.value = cur.bass;
-      for (const woofer of rig.woofers) {
-        woofer.surround.position.z = woofer.baseSurroundZ + excursion;
-        woofer.surround.scale.set(radScale, radScale, 1 + cur.bass * 0.15);
-        woofer.diaphragm.position.z = woofer.baseDiaphragmZ + excursion * 0.92;
+      // Stereo 2nd-order spring-mass-damper acoustic piston kinematics (true bidirectional push-pull + recoil + shimmer)
+      const nowSec = now / 1000;
+      const stereoFrame = speakerPhysics.step(dt, nowSec, cur.audioAnalysis, cur.bassMultiplier, cur.isPlaying);
+      const driverKinematics = [stereoFrame.left, stereoFrame.right] as const;
+
+      for (let idx = 0; idx < rig.woofers.length; idx++) {
+        const woofer = rig.woofers[idx];
+        const drv = driverKinematics[idx] ?? stereoFrame.left;
+        woofer.surround.position.z = woofer.baseSurroundZ + drv.displacement * 0.90;
+        woofer.surround.scale.set(drv.surroundScaleXY, drv.surroundScaleXY, drv.surroundScaleZ);
+        woofer.surround.rotation.set(drv.wobbleX, drv.wobbleY, 0);
+
+        woofer.innerClamp.position.z = woofer.baseInnerClampZ + drv.displacement * 0.96;
+        woofer.diaphragm.position.z = woofer.baseDiaphragmZ + drv.displacement;
+        woofer.diaphragm.rotation.set(drv.wobbleX * 0.65, drv.wobbleY * 0.65, 0);
+
+        const u = woofer.diaphragmMat.uniforms;
+        u.uBass.value = cur.bass;
+        u.uExcursion.value = drv.normalizedExcursion;
+        u.uTransient.value = drv.transientGlow;
+        u.uRipple.value = drv.rippleStrength;
+        u.uTime.value = nowSec;
       }
 
-      // Subtle music-reactive cavity bounce on inner anodized aluminum walls
-      const lightPulse = 1 + cur.bass * 0.55;
-      rig.cavityLightTL.intensity = 2.65 * lightPulse;
-      rig.cavityLightBR.intensity = 2.35 * lightPulse;
+      // Independent L/R music-reactive cavity bounce on inner anodized walls + warm copper voice-coil acoustic gleam
+      rig.cavityLightTL.intensity = 2.65 * (1 + stereoFrame.left.transientGlow * 0.62 + Math.max(0, stereoFrame.left.normalizedExcursion) * 0.25);
+      rig.cavityLightBR.intensity = 2.35 * (1 + stereoFrame.right.transientGlow * 0.62 + Math.max(0, stereoFrame.right.normalizedExcursion) * 0.25);
+      mats.copperVoiceCoil.emissiveIntensity = stereoFrame.combinedTransient * 0.22;
 
       // Subtle smooth tactile rotation on the emerald knurled side rotary knob
       if (cur.isPlaying) {
@@ -617,13 +645,13 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       // Update true 3D Nordic Christmas Snowglobe & unified volumetric-fur white mochi cat (identical in windowed & fullscreen!)
       const isChristmasScreen = cur.screen === 'christmas';
       const showCat = cur.screen === 'ambient' || isChristmasScreen;
-      christmasScene.update(dt, now / 1000, {
+      christmasScene.update(dt, nowSec, {
         visible: isChristmasScreen,
         isPlaying: cur.isPlaying,
         bass: cur.bass,
         treble: cur.treble,
       });
-      whiteCat.update(dt, now / 1000, {
+      whiteCat.update(dt, nowSec, {
         isPlaying: cur.isPlaying,
         bass: cur.bass,
         bpm: isChristmasScreen ? 108 : 112,
@@ -650,6 +678,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       raycastClickRef.current = null;
       pointerMove3DRef.current = null;
       shakeSnowRef.current = null;
+      speakerKickRef.current = null;
       updateEnvRef.current = null;
       updateFinishRef.current = null;
       christmasScene.dispose();
@@ -691,12 +720,14 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   function pulse() {
     globalAudioEngine.playBassPulse();
     animatePulse();
+    speakerKickRef.current?.(1.15);
     shakeSnowRef.current?.(0.95);
   }
 
   useEffect(() => {
     if (props.entryPulse) {
       animatePulse(1400);
+      speakerKickRef.current?.(1.0);
       shakeSnowRef.current?.(0.85);
     }
   }, [props.entryPulse]);

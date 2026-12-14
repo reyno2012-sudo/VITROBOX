@@ -2,10 +2,32 @@ import { AudioAnalysis, Track } from '../types';
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
+  private inputBus: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private splitter: ChannelSplitterNode | null = null;
+  private leftAnalyser: AnalyserNode | null = null;
+  private rightAnalyser: AnalyserNode | null = null;
   private gainNode: GainNode | null = null;
   private audioElement: HTMLAudioElement | null = null;
   private mediaSource: MediaElementAudioSourceNode | null = null;
+
+  // Reusable zero-GC DSP buffers
+  private mainFreqBuf = new Uint8Array(1024);
+  private compatFreqBuf = new Uint8Array(128);
+  private leftFreqBuf = new Uint8Array(512);
+  private rightFreqBuf = new Uint8Array(512);
+  private leftTimeBuf = new Float32Array(1024);
+  private rightTimeBuf = new Float32Array(1024);
+
+  // Adaptive rolling floor & dynamic range trackers for crisp musical transient detection
+  private bassFloor = 0.14;
+  private leftFloor = 0.14;
+  private rightFloor = 0.14;
+  private recentPeak = 0.42;
+  private smoothTransient = 0;
+  private smoothLeftPressure = 0;
+  private smoothRightPressure = 0;
+  private lastAnalysisMs = 0;
 
   // Synthesizer nodes for zero-404 procedural playback
   private synthInterval: number | null = null;
@@ -27,15 +49,40 @@ export class AudioEngine {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
+
+      // Shared input bus fans out to main high-res FFT + parallel stereo L/R analysers (zero coloration!)
+      this.inputBus = this.ctx.createGain();
+      this.inputBus.gain.setValueAtTime(1.0, this.ctx.currentTime);
+
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.82;
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0.38;
+
+      this.splitter = this.ctx.createChannelSplitter(2);
+      this.leftAnalyser = this.ctx.createAnalyser();
+      this.leftAnalyser.fftSize = 1024;
+      this.leftAnalyser.smoothingTimeConstant = 0.28;
+
+      this.rightAnalyser = this.ctx.createAnalyser();
+      this.rightAnalyser.fftSize = 1024;
+      this.rightAnalyser.smoothingTimeConstant = 0.28;
+
+      this.mainFreqBuf = new Uint8Array(this.analyser.frequencyBinCount);
+      this.leftFreqBuf = new Uint8Array(this.leftAnalyser.frequencyBinCount);
+      this.rightFreqBuf = new Uint8Array(this.rightAnalyser.frequencyBinCount);
+      this.leftTimeBuf = new Float32Array(this.leftAnalyser.fftSize);
+      this.rightTimeBuf = new Float32Array(this.rightAnalyser.fftSize);
 
       this.gainNode = this.ctx.createGain();
       this.gainNode.gain.setValueAtTime(this.volume, this.ctx.currentTime);
 
+      this.inputBus.connect(this.analyser);
       this.analyser.connect(this.gainNode);
       this.gainNode.connect(this.ctx.destination);
+
+      this.inputBus.connect(this.splitter);
+      this.splitter.connect(this.leftAnalyser, 0);
+      this.splitter.connect(this.rightAnalyser, 1);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -59,7 +106,7 @@ export class AudioEngine {
 
   public playBassPulse() {
     this.initContext();
-    if (!this.ctx || !this.analyser) return;
+    if (!this.ctx || !this.inputBus) return;
     const now = this.ctx.currentTime;
     const oscillator = this.ctx.createOscillator();
     const envelope = this.ctx.createGain();
@@ -69,7 +116,7 @@ export class AudioEngine {
     envelope.gain.setValueAtTime(0.3, now);
     envelope.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
     oscillator.connect(envelope);
-    envelope.connect(this.analyser);
+    envelope.connect(this.inputBus);
     oscillator.onended = () => {
       oscillator.disconnect();
       envelope.disconnect();
@@ -151,9 +198,9 @@ export class AudioEngine {
 
   public play() {
     this.initContext();
-    if (this.audioElement && this.ctx && this.analyser && !this.mediaSource) {
+    if (this.audioElement && this.ctx && this.inputBus && !this.mediaSource) {
       this.mediaSource = this.ctx.createMediaElementSource(this.audioElement);
-      this.mediaSource.connect(this.analyser);
+      this.mediaSource.connect(this.inputBus);
     }
     this.isPlaying = true;
     this.onStateChangeCallback?.(true);
@@ -285,7 +332,7 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
 
     osc.connect(gain);
-    gain.connect(this.analyser);
+    gain.connect(this.inputBus ?? this.analyser);
 
     osc.start(time);
     osc.stop(time + 0.3);
@@ -313,7 +360,7 @@ export class AudioEngine {
 
     whiteNoise.connect(filter);
     filter.connect(gain);
-    gain.connect(this.analyser);
+    gain.connect(this.inputBus ?? this.analyser);
 
     whiteNoise.start(time);
     whiteNoise.stop(time + 0.18);
@@ -336,7 +383,7 @@ export class AudioEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.analyser);
+    gain.connect(this.inputBus ?? this.analyser);
 
     osc.start(time);
     osc.stop(time + 0.06);
@@ -360,7 +407,7 @@ export class AudioEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.analyser);
+    gain.connect(this.inputBus ?? this.analyser);
 
     osc.start(time);
     osc.stop(time + 0.46);
@@ -380,7 +427,7 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.38);
 
     osc.connect(gain);
-    gain.connect(this.analyser);
+    gain.connect(this.inputBus ?? this.analyser);
 
     osc.start(time);
     osc.stop(time + 0.4);
@@ -394,36 +441,74 @@ export class AudioEngine {
     this.externalBpm = bpm;
   }
 
+  private bandAverage(buf: Uint8Array, minHz: number, maxHz: number, binHz: number): number {
+    const start = Math.max(1, Math.floor(minHz / binHz));
+    const end = Math.min(buf.length - 1, Math.ceil(maxHz / binHz));
+    if (end < start) return 0;
+    let sum = 0;
+    for (let i = start; i <= end; i++) sum += buf[i];
+    return sum / ((end - start + 1) * 255);
+  }
+
+  /** Extracts low-passed instantaneous acoustic pressure (-1..1) from time-domain samples. */
+  private computeAcousticPressure(timeBuf: Float32Array): number {
+    // Average the most recent ~160 samples (~3.6ms window) to capture low-frequency push/pull polarity
+    const len = timeBuf.length;
+    const windowSize = Math.min(160, len);
+    let lowSum = 0;
+    let peakAbs = 0;
+    for (let i = len - windowSize; i < len; i++) {
+      const s = timeBuf[i];
+      lowSum += s;
+      const a = Math.abs(s);
+      if (a > peakAbs) peakAbs = a;
+    }
+    const avg = lowSum / windowSize;
+    // Soft tanh compression preserves natural polarity & sub-bass swing without hard clipping
+    const scaled = avg * 3.4 + Math.sign(avg) * Math.min(0.35, peakAbs * 0.25);
+    return Math.tanh(scaled);
+  }
+
   public getAnalysis(): AudioAnalysis {
-    const defaultData = new Uint8Array(128);
+    const nowMs = performance.now();
+    const dt = this.lastAnalysisMs > 0 ? Math.min(0.05, (nowMs - this.lastAnalysisMs) / 1000) : 1 / 60;
+    this.lastAnalysisMs = nowMs;
 
     if (this.externalPlaybackActive) {
-      const now = performance.now() / 1000;
+      // Organic multi-phrase groove model for DRM-restricted external Spotify sync (avoids rigid 120 BPM metronome)
+      const now = nowMs / 1000;
       const beatFreq = this.externalBpm / 60;
-      const beatPhase = (now * beatFreq) % 1;
+      const beatTotal = now * beatFreq;
+      const beatInBar = beatTotal % 4;
+      const beatFrac = beatTotal % 1;
+      const phraseSwell = 0.72 + 0.28 * Math.sin(beatTotal * (Math.PI / 8)); // 16-beat musical swell
 
-      // Kick drum curve on downbeat
-      const kick = Math.pow(Math.max(0, 1 - beatPhase * 3.5), 2);
-      // Snare on 2 and 4
-      const snarePhase = ((now * beatFreq + 0.5) % 1);
-      const snare = Math.pow(Math.max(0, 1 - snarePhase * 4), 2) * 0.7;
-      // High-hat swing
-      const hihat = Math.sin(now * beatFreq * 8 * Math.PI) * 0.2 + 0.4;
+      // Accent beat 1 & 3 strongly, lighter ghost kick on 2.75, snare backbeat on 2 & 4
+      const downbeatWeight = beatInBar < 1 ? 1.0 : beatInBar >= 2 && beatInBar < 3 ? 0.86 : 0.42;
+      const kick = Math.pow(Math.max(0, 1 - beatFrac * 4.4), 2.4) * downbeatWeight;
+      const ghostPhase = (beatTotal + 0.25) % 4;
+      const ghostKick = ghostPhase < 0.25 ? Math.pow(1 - ghostPhase * 4, 2.2) * 0.34 : 0;
+      const snarePhase = (beatTotal + 1) % 2;
+      const snare = snarePhase < 0.35 ? Math.pow(1 - snarePhase / 0.35, 2.2) * 0.62 : 0;
 
-      const bass = Math.min(1, 0.2 + kick * 0.75 + Math.sin(now * 3) * 0.1);
-      const mid = Math.min(1, 0.25 + snare * 0.55 + Math.cos(now * 5) * 0.1);
-      const treble = Math.min(1, 0.3 + hihat * 0.4 + Math.sin(now * 11) * 0.15);
+      const subBass = Math.min(1, (kick * 0.85 + ghostKick * 0.55 + Math.max(0, Math.sin(beatTotal * Math.PI)) * 0.18) * phraseSwell);
+      const transient = Math.min(1, (Math.pow(kick, 1.35) + ghostKick * 0.7 + snare * 0.35) * phraseSwell);
+      const stereoPan = Math.sin(now * 0.75) * 0.16;
+      const leftBass = Math.min(1, Math.max(0, subBass * (1 + stereoPan) + transient * 0.42));
+      const rightBass = Math.min(1, Math.max(0, subBass * (1 - stereoPan) + transient * 0.42));
+      const bass = Math.min(1, subBass * 0.65 + transient * 0.55);
+      const mid = Math.min(1, (0.14 + snare * 0.58 + Math.abs(Math.sin(now * 3.4)) * 0.18) * phraseSwell);
+      const treble = Math.min(1, (0.12 + snare * 0.36 + Math.pow(Math.abs(Math.sin(beatTotal * Math.PI * 2)), 3) * 0.34) * phraseSwell);
       const energy = bass * 0.5 + mid * 0.35 + treble * 0.15;
 
-      const freqData = new Uint8Array(128);
+      const leftPressure = Math.sin(now * 46) * subBass * 0.55 + transient * 0.75;
+      const rightPressure = Math.sin(now * 46 + 0.45) * subBass * 0.55 + transient * 0.72;
+      const flutter = Math.min(1, subBass * 0.65 + mid * 0.4);
+
       for (let i = 0; i < 128; i++) {
-        if (i < 10) {
-          freqData[i] = Math.min(255, Math.floor(bass * 255 * (1 - i / 12)));
-        } else if (i < 40) {
-          freqData[i] = Math.min(255, Math.floor(mid * 220 * (1 - (i - 10) / 35)));
-        } else {
-          freqData[i] = Math.min(255, Math.floor(treble * 190 * (1 - (i - 40) / 90)));
-        }
+        if (i < 12) this.compatFreqBuf[i] = Math.min(255, Math.floor(bass * 255 * (1 - i / 14)));
+        else if (i < 42) this.compatFreqBuf[i] = Math.min(255, Math.floor(mid * 225 * (1 - (i - 12) / 34)));
+        else this.compatFreqBuf[i] = Math.min(255, Math.floor(treble * 195 * (1 - (i - 42) / 90)));
       }
 
       return {
@@ -431,49 +516,138 @@ export class AudioEngine {
         mid,
         treble,
         energy,
-        frequencyData: freqData,
+        frequencyData: this.compatFreqBuf,
+        subBass,
+        transient,
+        leftBass,
+        rightBass,
+        leftPressure,
+        rightPressure,
+        flutter,
       };
     }
 
-    if (!this.analyser || !this.isPlaying) {
+    if (!this.analyser || !this.ctx || !this.isPlaying) {
+      this.bassFloor *= Math.exp(-dt * 4);
+      this.leftFloor *= Math.exp(-dt * 4);
+      this.rightFloor *= Math.exp(-dt * 4);
+      this.smoothTransient *= Math.exp(-dt * 14);
+      this.smoothLeftPressure *= Math.exp(-dt * 18);
+      this.smoothRightPressure *= Math.exp(-dt * 18);
+      this.compatFreqBuf.fill(0);
       return {
         bass: 0,
         mid: 0,
         treble: 0,
         energy: 0,
-        frequencyData: defaultData,
+        frequencyData: this.compatFreqBuf,
+        subBass: 0,
+        transient: 0,
+        leftBass: 0,
+        rightBass: 0,
+        leftPressure: 0,
+        rightPressure: 0,
+        flutter: 0,
       };
     }
 
-    const freqData = new Uint8Array(this.analyser.frequencyBinCount);
-    this.analyser.getByteFrequencyData(freqData);
+    const sr = this.ctx.sampleRate || 44100;
+    const mainBinHz = sr / this.analyser.fftSize;
+    this.analyser.getByteFrequencyData(this.mainFreqBuf);
 
-    let bassSum = 0;
-    for (let i = 1; i <= 8; i++) {
-      bassSum += freqData[i] || 0;
+    // Resample 1024 bins -> 128 log-weighted bins so existing visualizers stay crisp and compatible
+    for (let i = 0; i < 128; i++) {
+      const start = Math.floor((i * 512) / 128);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * 512) / 128));
+      let peak = 0;
+      for (let j = start; j < end && j < this.mainFreqBuf.length; j++) {
+        if (this.mainFreqBuf[j] > peak) peak = this.mainFreqBuf[j];
+      }
+      this.compatFreqBuf[i] = peak;
     }
-    const bass = bassSum / (8 * 255);
 
-    let midSum = 0;
-    for (let i = 9; i <= 32; i++) {
-      midSum += freqData[i] || 0;
+    // True acoustic frequency bands: sub-bass (28-95Hz), kick punch (55-165Hz), mid (220-2400Hz), treble (2400-12000Hz)
+    const rawSub = this.bandAverage(this.mainFreqBuf, 28, 95, mainBinHz);
+    const rawPunch = this.bandAverage(this.mainFreqBuf, 50, 165, mainBinHz);
+    const rawMid = this.bandAverage(this.mainFreqBuf, 220, 2400, mainBinHz);
+    const rawTreble = this.bandAverage(this.mainFreqBuf, 2400, 12000, mainBinHz);
+
+    // Adaptive peak normalizer so both quiet acoustic tracks and loud pop masters preserve crisp dynamics
+    const combinedLow = rawSub * 0.56 + rawPunch * 0.44;
+    if (combinedLow > this.recentPeak) {
+      this.recentPeak += (combinedLow - this.recentPeak) * Math.min(1, dt * 10);
+    } else {
+      this.recentPeak = Math.max(0.34, this.recentPeak - dt * 0.055);
     }
-    const mid = midSum / (24 * 255);
+    const normLow = Math.min(1, combinedLow / Math.max(0.32, this.recentPeak));
+    const subBass = Math.min(1, rawSub / Math.max(0.32, this.recentPeak));
 
-    let trebleSum = 0;
-    for (let i = 33; i <= 80; i++) {
-      trebleSum += freqData[i] || 0;
+    // Asymmetric rolling floor subtraction -> detects sharp kick/drum transients instead of flat DC mush!
+    const floorAlpha = combinedLow > this.bassFloor ? Math.min(1, dt * 1.9) : Math.min(1, dt * 6.5);
+    this.bassFloor += (combinedLow - this.bassFloor) * floorAlpha;
+    const rawOnset = Math.max(0, (combinedLow - this.bassFloor * 0.94) / Math.max(0.16, this.recentPeak * 0.52));
+    const clampedOnset = Math.min(1, Math.pow(rawOnset, 1.15) * 1.45);
+    this.smoothTransient =
+      clampedOnset > this.smoothTransient
+        ? clampedOnset
+        : this.smoothTransient + (clampedOnset - this.smoothTransient) * Math.min(1, dt * 16);
+
+    // Stereo L/R split analysis for authentic dual-speaker stereo separation & bidirectional waveform pressure
+    let leftBass = Math.min(1, normLow * 0.52 + this.smoothTransient * 0.68);
+    let rightBass = leftBass;
+    let leftPressure = 0;
+    let rightPressure = 0;
+
+    if (this.leftAnalyser && this.rightAnalyser) {
+      const lrBinHz = sr / this.leftAnalyser.fftSize;
+      this.leftAnalyser.getByteFrequencyData(this.leftFreqBuf);
+      this.rightAnalyser.getByteFrequencyData(this.rightFreqBuf);
+      this.leftAnalyser.getFloatTimeDomainData(this.leftTimeBuf);
+      this.rightAnalyser.getFloatTimeDomainData(this.rightTimeBuf);
+
+      const rawL = this.bandAverage(this.leftFreqBuf, 35, 175, lrBinHz);
+      const rawR = this.bandAverage(this.rightFreqBuf, 35, 175, lrBinHz);
+
+      this.leftFloor += (rawL - this.leftFloor) * (rawL > this.leftFloor ? Math.min(1, dt * 2.0) : Math.min(1, dt * 6.5));
+      this.rightFloor += (rawR - this.rightFloor) * (rawR > this.rightFloor ? Math.min(1, dt * 2.0) : Math.min(1, dt * 6.5));
+
+      const onsetL = Math.min(1, Math.max(0, (rawL - this.leftFloor * 0.94) / Math.max(0.15, this.recentPeak * 0.50)) * 1.5);
+      const onsetR = Math.min(1, Math.max(0, (rawR - this.rightFloor * 0.94) / Math.max(0.15, this.recentPeak * 0.50)) * 1.5);
+      const normL = Math.min(1, rawL / Math.max(0.32, this.recentPeak));
+      const normR = Math.min(1, rawR / Math.max(0.32, this.recentPeak));
+
+      // Emphasize musical contrast: quiet passages stay calm, beats & bass drops snap cleanly
+      leftBass = Math.min(1, Math.pow(normL, 1.45) * 0.50 + onsetL * 0.72);
+      rightBass = Math.min(1, Math.pow(normR, 1.45) * 0.50 + onsetR * 0.72);
+
+      const instL = this.computeAcousticPressure(this.leftTimeBuf);
+      const instR = this.computeAcousticPressure(this.rightTimeBuf);
+      this.smoothLeftPressure += (instL - this.smoothLeftPressure) * Math.min(1, dt * 36);
+      this.smoothRightPressure += (instR - this.smoothRightPressure) * Math.min(1, dt * 36);
+      leftPressure = this.smoothLeftPressure;
+      rightPressure = this.smoothRightPressure;
     }
-    const treble = trebleSum / (48 * 255);
 
-    const energy = bass * 0.5 + mid * 0.35 + treble * 0.15;
+    // Dynamic sculpted bass for all downstream consumers (quiet passages breathe softly, beats pop!)
+    const bass = Math.min(1, Math.pow(normLow, 1.4) * 0.52 + this.smoothTransient * 0.68);
+    const mid = Math.min(1, rawMid * 1.15);
+    const treble = Math.min(1, rawTreble * 1.35);
+    const energy = Math.min(1, bass * 0.48 + mid * 0.34 + treble * 0.18);
+    const flutter = Math.min(1, subBass * 0.58 + mid * 0.46 + treble * 0.24);
 
     return {
       bass,
       mid,
       treble,
       energy,
-      frequencyData: freqData,
+      frequencyData: this.compatFreqBuf,
+      subBass,
+      transient: this.smoothTransient,
+      leftBass,
+      rightBass,
+      leftPressure,
+      rightPressure,
+      flutter,
     };
   }
 
@@ -483,7 +657,11 @@ export class AudioEngine {
       this.ctx.close();
     }
     this.ctx = null;
+    this.inputBus = null;
     this.analyser = null;
+    this.splitter = null;
+    this.leftAnalyser = null;
+    this.rightAnalyser = null;
     this.gainNode = null;
     this.audioElement = null;
   }

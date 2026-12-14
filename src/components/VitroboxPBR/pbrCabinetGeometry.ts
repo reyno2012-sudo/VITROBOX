@@ -134,9 +134,12 @@ function createOpticalGlassPlaneGeo(
 export interface WooferRigHandle {
   group: THREE.Group;
   surround: THREE.Mesh;
+  innerClamp: THREE.Mesh;
   diaphragm: THREE.Mesh;
+  diaphragmMat: THREE.ShaderMaterial;
   hitMesh: THREE.Mesh;
   baseSurroundZ: number;
+  baseInnerClampZ: number;
   baseDiaphragmZ: number;
 }
 
@@ -250,10 +253,11 @@ function buildCoaxialWoofer(
   surround.position.z = baseSurroundZ;
   group.add(surround);
 
-  // Inner matte clamping ring between rubber surround and concave glass diaphragm
+  // Inner matte clamping ring between rubber surround and concave glass diaphragm (moves with cone!)
   const innerClampGeo = track(new THREE.TorusGeometry(r * 0.585, 0.016, 12, 64));
   const innerClamp = new THREE.Mesh(innerClampGeo, mats.steppedBezelDark);
-  innerClamp.position.z = 0.596;
+  const baseInnerClampZ = 0.596;
+  innerClamp.position.z = baseInnerClampZ;
   group.add(innerClamp);
 
   // 5. Inverted Concave Spherical-Cap Transparent Glass Diaphragm (center stays crystal clear)
@@ -297,7 +301,9 @@ function buildCoaxialWoofer(
   concaveGeo.computeVertexNormals();
   bowlGeo.dispose();
 
-  const diaphragm = new THREE.Mesh(concaveGeo, mats.concaveGlassDiaphragm);
+  // Dedicated cloned shader per woofer so Left & Right glass diaphragms respond independently to stereo L/R audio!
+  const diaphragmMat = mats.concaveGlassDiaphragm.clone();
+  const diaphragm = new THREE.Mesh(concaveGeo, diaphragmMat);
   const baseDiaphragmZ = 0.596;
   diaphragm.position.z = baseDiaphragmZ;
   diaphragm.renderOrder = 14;
@@ -311,7 +317,17 @@ function buildCoaxialWoofer(
   hitMesh.userData = { action: 'pulse' };
   group.add(hitMesh);
 
-  return { group, surround, diaphragm, hitMesh, baseSurroundZ, baseDiaphragmZ };
+  return {
+    group,
+    surround,
+    innerClamp,
+    diaphragm,
+    diaphragmMat,
+    hitMesh,
+    baseSurroundZ,
+    baseInnerClampZ,
+    baseDiaphragmZ,
+  };
 }
 
 /**
@@ -668,6 +684,7 @@ export function buildPBRCabinetRig(mats: PBRMaterialPack): PBRCabinetRig {
     dispose() {
       disposables.forEach(g => g.dispose());
       [wooferTL, wooferBR].forEach(w => {
+        w.diaphragmMat.dispose();
         if (w.hitMesh.material instanceof THREE.Material) w.hitMesh.material.dispose();
       });
     },

@@ -217,12 +217,49 @@ const OPTICAL_AR_GLASS_FRAGMENT = /* glsl */ `
 `;
 
 /**
- * Concave transparent glass speaker diaphragm shader (MORROR ART A2 macro signature):
- * crystal-clear center aperture with an authentic curved glass meniscus highlight ring.
+ * Concave transparent glass speaker diaphragm shaders (MORROR ART A2 macro signature):
+ * crystal-clear center aperture with dynamic curved meniscus specular refraction, subtle
+ * acoustic bowl flex, and delicate concentric sound-wave shimmer driven by real stereo physics.
  */
+const CONCAVE_DIAPHRAGM_VERTEX = /* glsl */ `
+  uniform float uExcursion;
+  uniform float uRipple;
+  uniform float uTime;
+
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    vec2 p = uv * 2.0 - 1.0;
+    float r = length(p);
+    float centerWeight = max(0.0, 1.0 - r * r);
+
+    // Subtle physical elastic bowl flex + micro standing acoustic wave along concave glass surface
+    float bowlFlex = centerWeight * uExcursion * 0.022;
+    float waveRipple = centerWeight * sin(r * 15.0 - uTime * 21.0) * uRipple * 0.0065;
+    vec3 displaced = position + vec3(0.0, 0.0, bowlFlex + waveRipple);
+
+    // Perturb local normal radially so studio key-light meniscus reflection dynamically breathes!
+    vec2 radialDir = r > 0.001 ? p / r : vec2(0.0);
+    float dSlope = (-2.0 * r * uExcursion * 0.07) + cos(r * 15.0 - uTime * 21.0) * uRipple * 0.065 * centerWeight;
+    vec3 bentNormal = normalize(normal + vec3(radialDir * dSlope, 0.0));
+
+    vec4 worldPosition = modelMatrix * vec4(displaced, 1.0);
+    vWorldPos = worldPosition.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix) * bentNormal);
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+
 const CONCAVE_DIAPHRAGM_FRAGMENT = /* glsl */ `
   uniform float uSheen;
   uniform float uBass;
+  uniform float uExcursion;
+  uniform float uTransient;
+  uniform float uRipple;
+  uniform float uTime;
 
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
@@ -239,24 +276,35 @@ const CONCAVE_DIAPHRAGM_FRAGMENT = /* glsl */ `
     float r = length(p);
     if (r > 1.0) discard;
 
-    // Curved meniscus specular highlight ring from overhead studio key light
-    vec3 keyDir = normalize(vec3(-0.35, 0.62, 0.70));
-    vec3 fillDir = normalize(vec3(0.45, -0.55, 0.70));
-    float specKey = pow(max(dot(R, keyDir), 0.0), 42.0);
-    float specFill = pow(max(dot(R, fillDir), 0.0), 26.0) * 0.45;
+    // Curved meniscus specular highlight shifts subtly with bidirectional piston excursion (+Z / -Z)
+    vec3 keyDir = normalize(vec3(-0.35 + uExcursion * 0.14, 0.62 - uExcursion * 0.08, 0.70));
+    vec3 fillDir = normalize(vec3(0.45 - uExcursion * 0.12, -0.55 + uExcursion * 0.08, 0.70));
+    float specKey = pow(max(dot(R, keyDir), 0.0), 40.0);
+    float specFill = pow(max(dot(R, fillDir), 0.0), 24.0) * 0.48;
 
-    // Fresnel stays ultra-clear in center, rising crisply along the concave curved bowl wall
-    float bowlFresnel = pow(1.0 - NdotV, 3.2);
-    float meniscusRing = smoothstep(0.68, 0.94, r) * (1.0 - smoothstep(0.95, 1.0, r));
-    float innerEdge = smoothstep(0.86, 0.98, r);
+    // Fresnel stays crystal-clear in center, rising crisply along the concave curved bowl wall
+    float bowlFresnel = pow(1.0 - NdotV, 3.1);
+    float shiftedR = clamp(r - uExcursion * 0.045, 0.0, 1.0);
+    float meniscusRing = smoothstep(0.66, 0.93, shiftedR) * (1.0 - smoothstep(0.95, 1.0, shiftedR));
+    float innerEdge = smoothstep(0.85, 0.985, r);
+
+    // Delicate concentric acoustic wave caustic expanding outward on drum transients & vocals
+    // Kept ultra-refined in the center so lyrics, HI-RES clock & snoring cat stay 100% razor-clear!
+    float wavePhase1 = fract(r * 1.45 - uTime * 1.65);
+    float waveRing1 = exp(-pow((wavePhase1 - 0.5) * 9.0, 2.0)) * smoothstep(0.14, 0.65, r) * (1.0 - smoothstep(0.86, 1.0, r));
+    float wavePhase2 = fract(r * 2.2 - uTime * 2.45 + 0.35);
+    float waveRing2 = exp(-pow((wavePhase2 - 0.5) * 11.0, 2.0)) * smoothstep(0.28, 0.78, r) * (1.0 - smoothstep(0.90, 1.0, r));
+    float acousticCaustic = (waveRing1 * 0.115 + waveRing2 * 0.065) * uRipple;
 
     float sheenScale = mix(0.45, 1.2, uSheen);
-    float spec = (specKey * 0.88 + specFill * 0.45) * (0.35 + 0.65 * smoothstep(0.2, 0.95, r)) * sheenScale;
-    float glassRim = (meniscusRing * 0.24 + innerEdge * 0.30 + bowlFresnel * 0.32) * (1.0 + uBass * 0.22);
+    float dynamicPunch = 1.0 + uTransient * 0.42 + abs(uExcursion) * 0.24;
+    float spec = (specKey * 0.90 + specFill * 0.48) * (0.35 + 0.65 * smoothstep(0.2, 0.95, r)) * sheenScale * (1.0 + uTransient * 0.28);
+    float glassRim = (meniscusRing * 0.25 + innerEdge * 0.32 + bowlFresnel * 0.33) * dynamicPunch;
 
-    vec3 col = vec3(0.94, 0.98, 1.0) * (spec + glassRim * 0.82)
-      + vec3(0.70, 0.92, 0.96) * bowlFresnel * 0.12;
-    float alpha = clamp(spec * 0.85 + glassRim * 0.52 + 0.015, 0.0, 0.82);
+    vec3 col = vec3(0.95, 0.985, 1.0) * (spec + glassRim * 0.84 + acousticCaustic * 1.25)
+      + vec3(0.72, 0.92, 0.98) * (bowlFresnel * 0.12 + acousticCaustic * 0.55)
+      + vec3(0.98, 0.84, 0.66) * innerEdge * uTransient * 0.22;
+    float alpha = clamp(spec * 0.85 + glassRim * 0.54 + acousticCaustic * 0.65 + 0.015, 0.0, 0.84);
 
     gl_FragColor = vec4(col / max(alpha, 0.001), alpha);
   }
@@ -408,6 +456,8 @@ export function createPBRMaterialPack(
   // MORROR A2 exploded-diagram signature: warm copper-bronze cylindrical voice coil ring visible inside bore
   const copperVoiceCoil = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#b67d4b'),
+    emissive: new THREE.Color('#8f4c1a'),
+    emissiveIntensity: 0.0,
     metalness: 0.94,
     roughness: 0.26,
     roughnessMap: brushedMap,
@@ -417,11 +467,15 @@ export function createPBRMaterialPack(
   });
 
   const concaveGlassDiaphragm = new THREE.ShaderMaterial({
-    vertexShader: OPTICAL_AR_GLASS_VERTEX,
+    vertexShader: CONCAVE_DIAPHRAGM_VERTEX,
     fragmentShader: CONCAVE_DIAPHRAGM_FRAGMENT,
     uniforms: {
       uSheen: { value: 0.59 },
       uBass: { value: 0 },
+      uExcursion: { value: 0 },
+      uTransient: { value: 0 },
+      uRipple: { value: 0 },
+      uTime: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
