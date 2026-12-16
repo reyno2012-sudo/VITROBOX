@@ -1,7 +1,7 @@
 /**
  * [INPUT]: depends on three (WebGLRenderer, PMREMGenerator, Scene, Mesh, CanvasTexture, DataTexture)
- * [OUTPUT]: exports createStudioEnvironment, createMicroBlastMaps, createBrushedMetalMap, createSideEngravingTexture, createKnurlBumpMap
- * [POS]: procedural studio lighting & micro-surface texture factory for VitroboxPBR, zero external HDRI/image dependencies
+ * [OUTPUT]: exports CMFSurfaceMapKey, SurfaceMapPair, CMFSurfaceMapPack, createStudioEnvironment, createCMFSurfaceMaps, createMicroBlastMaps, createBrushedMetalMap, createSideEngravingTexture, createReynoLabBadgeTexture, createKnurlBumpMap, createGroundShadowTexture
+ * [POS]: procedural KeyShot studio lighting, 8-style industrial CMF micro-surface texture pack, side branding, and REYNO Lab side micro-plaque texture factory for VitroboxPBR
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import * as THREE from 'three';
@@ -9,7 +9,7 @@ import * as THREE from 'three';
 /**
  * Builds a KeyShot-style industrial product photography studio environment map.
  * High-contrast softboxes paired with matte black negative-fill flags create crisp
- * specular transitions across CNC chamfers and anodized bead-blasted aluminum.
+ * specular transitions across CNC chamfers, PVD coatings, liquid chrome, and anodized aluminum.
  */
 export function createStudioEnvironment(
   renderer: THREE.WebGLRenderer,
@@ -23,10 +23,9 @@ export function createStudioEnvironment(
   const roomLum = roomColor.r * 0.299 + roomColor.g * 0.587 + roomColor.b * 0.114;
   const isLightRoom = roomLum > 0.42;
 
-  // Base ambient studio dome: neutral dark-warm studio floor & architectural walls
   const domeGeo = new THREE.SphereGeometry(28, 32, 24);
   const domeMat = new THREE.MeshBasicMaterial({
-    color: isLightRoom ? new THREE.Color('#2c2e33') : new THREE.Color('#13161b'),
+    color: isLightRoom ? new THREE.Color('#2c2f36') : new THREE.Color('#12151b'),
     side: THREE.BackSide,
   });
   envScene.add(new THREE.Mesh(domeGeo, domeMat));
@@ -49,37 +48,25 @@ export function createStudioEnvironment(
     envScene.add(mesh);
   };
 
-  // 1. Primary overhead architectural softbox (drives top CNC edge & smooth front sweep)
-  addPanel(22, 8.5, [-2.5, 11.2, 8.8], [0, 0, 0], '#fffcf7', isLightRoom ? 3.4 : 2.9);
+  // Overhead softboxes + graduated studio cyclorama + crisp CNC/PVD strip lights
+  addPanel(24, 9.0, [-2.5, 11.4, 8.6], [0, 0, 0], '#fffdf8', isLightRoom ? 3.7 : 3.1);
+  addPanel(16, 13, [-7.8, 4.4, 18.0], [0, 0, 0], '#f7f5f0', isLightRoom ? 1.95 : 1.5);
+  addPanel(14, 11, [2.0, 1.0, 21.5], [0, 0, 0], '#aab2bc', isLightRoom ? 1.2 : 0.92);
+  addPanel(16, 1.5, [-9.2, 6.6, 10.0], [0, 0, 0], '#ffffff', isLightRoom ? 5.4 : 4.6);
+  addPanel(11, 1.4, [9.5, 4.8, 9.5], [0, 0, 0], '#fff5e4', isLightRoom ? 3.6 : 3.0);
+  addPanel(10, 11, [13.5, 1.8, 6.2], [0, 0, 0], '#f5efe6', isLightRoom ? 2.35 : 1.9);
+  addPanel(8, 12, [-14.0, 0.8, 4.8], [0, 0, 0], '#dce9f6', isLightRoom ? 2.15 : 1.75);
 
-  // 1b. Broad graduated front-left studio cyclorama diffuser (+Z behind camera)
-  //     Essential in product photography so flat front-facing anodized aluminum (metalness ~0.9)
-  //     reveals silky satin tonal gradation & micro-beadblast texture even at 0-degree front view.
-  addPanel(16, 13, [-7.5, 4.2, 18.5], [0, 0, 0], '#f6f3ee', isLightRoom ? 1.85 : 1.45);
-  addPanel(14, 11, [1.5, 1.0, 21.5], [0, 0, 0], '#a5abb4', isLightRoom ? 1.15 : 0.88);
+  // High-contrast negative-fill black flags for liquid chrome, PVD gold, and razor CNC bevels
+  addPanel(14, 4.4, [7.6, 7.0, 10.6], [0, 0, 0], '#020304', 1.0);
+  addPanel(17, 5.2, [4.2, -6.0, 11.8], [0, 0, 0], '#030406', 1.0);
+  addPanel(5.5, 14, [-12.0, 2.0, 12.0], [0, 0, 0], '#040507', 1.0);
 
-  // 2. Crisp narrow key-rim strip upper-left (catches the 45-degree CNC chamfer sharply)
-  addPanel(15, 1.45, [-9.2, 6.4, 10.2], [0, 0, 0], '#ffffff', isLightRoom ? 4.8 : 4.2);
-
-  // 3. Soft warm-neutral fill panel on right flank (illuminates emerald knurled knob & side bevel)
-  addPanel(10, 11, [13.5, 1.8, 6.2], [0, 0, 0], '#f4efe6', isLightRoom ? 2.3 : 1.85);
-
-  // 4. Cool architectural side rim on far left (gives subtle metallic edge separation)
-  addPanel(8, 12, [-14.0, 0.8, 4.8], [0, 0, 0], '#dce8f2', isLightRoom ? 2.1 : 1.7);
-
-  // 5. Negative-fill black flags beside the key light — THE industrial rendering secret
-  //    that creates razor-sharp contrast transitions on anodized metal & chamfers.
-  addPanel(14, 4.0, [7.8, 6.8, 11.0], [0, 0, 0], '#030405', 1.0);
-  addPanel(16, 4.8, [4.5, -6.2, 12.0], [0, 0, 0], '#040507', 1.0);
-
-  // 6. Subtle tabletop bounce card underneath (picks up the user's selected room backdrop tone)
   const floorBounce = roomColor.clone().lerp(new THREE.Color('#b8b2a8'), 0.35);
-  addPanel(24, 14, [0, -10.5, 3.0], [0, 0, 0], `#${floorBounce.getHexString()}`, isLightRoom ? 1.15 : 0.45);
+  addPanel(24, 14, [0, -10.5, 3.0], [0, 0, 0], `#${floorBounce.getHexString()}`, isLightRoom ? 1.2 : 0.5);
+  addPanel(18, 12, [0, 1.0, -14.0], [0, 0, 0], isLightRoom ? '#f5efe6' : '#262d38', isLightRoom ? 1.65 : 0.92);
 
-  // 7. Rear studio wall glow panel (illuminates back edges & rear glass reflections)
-  addPanel(18, 12, [0, 1.0, -14.0], [0, 0, 0], isLightRoom ? '#f5efe6' : '#252c36', isLightRoom ? 1.6 : 0.9);
-
-  const rt = pmrem.fromScene(envScene, 0.025);
+  const rt = pmrem.fromScene(envScene, 0.022);
   domeGeo.dispose();
   domeMat.dispose();
   envScene.traverse(obj => {
@@ -112,23 +99,98 @@ export interface MicroBlastMaps {
   dispose: () => void;
 }
 
-/**
- * Generates seamless 256x256 micro-bead-blasted anodized aluminum maps
- * (180-220# zircon-bead feel): subtle high-frequency normal perturbation
- * plus micro-roughness variation so light produces silky satin shimmer.
- */
-export function createMicroBlastMaps(size = 256): MicroBlastMaps {
-  const rand = mulberry32(20260412);
-  const heights = new Float32Array(size * size);
+export type SurfaceMapPair = {
+  normalMap: THREE.DataTexture | null;
+  roughnessMap: THREE.DataTexture | null;
+};
 
-  // Combine fine micro-grit with tiny sub-grain clusters so it stays crisp at 1x-2x zoom
-  for (let i = 0; i < heights.length; i++) {
-    const fine = rand();
-    const sparkle = rand() > 0.92 ? 0.35 : 0;
-    heights[i] = fine * 0.72 + sparkle;
+export type CMFSurfaceMapKey =
+  | 'blastFine'
+  | 'blastCoarse'
+  | 'brushed'
+  | 'ceramic'
+  | 'fluted'
+  | 'frosted'
+  | 'liquid'
+  | 'softTouch'
+  | 'none';
+
+export interface CMFSurfaceMapPack {
+  maps: Record<CMFSurfaceMapKey, SurfaceMapPair>;
+  dispose: () => void;
+}
+
+function buildNormalAndRoughnessFromHeight(
+  heights: Float32Array,
+  size: number,
+  strength: number,
+  roughMin: number,
+  roughMax: number,
+  repeatX: number,
+  repeatY: number,
+): MicroBlastMaps {
+  const normalData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const ym = (y - 1 + size) % size;
+      const yp = (y + 1) % size;
+
+      const dx = (heights[y * size + xp] - heights[y * size + xm]) * strength;
+      const dy = (heights[yp * size + x] - heights[ym * size + x]) * strength;
+      const invLen = 1 / Math.hypot(dx, dy, 1.0);
+
+      const p = (y * size + x) * 4;
+      normalData[p] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      normalData[p + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      normalData[p + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+      normalData[p + 3] = 255;
+
+      const rVal = Math.round((roughMin + heights[y * size + x] * (roughMax - roughMin)) * 255);
+      roughData[p] = rVal;
+      roughData[p + 1] = rVal;
+      roughData[p + 2] = rVal;
+      roughData[p + 3] = 255;
+    }
   }
 
-  // Light 3x3 cross smoothing pass to prevent harsh pixel aliasing while preserving micro-grain
+  const normalMap = new THREE.DataTexture(normalData, size, size, THREE.RGBAFormat);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(repeatX, repeatY);
+  normalMap.needsUpdate = true;
+
+  const roughnessMap = new THREE.DataTexture(roughData, size, size, THREE.RGBAFormat);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeatX, repeatY);
+  roughnessMap.needsUpdate = true;
+
+  return {
+    normalMap,
+    roughnessMap,
+    dispose() {
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
+  };
+}
+
+/** Generates seamless micro-bead-blasted anodized aluminum maps (180-220# zircon-bead feel). */
+export function createMicroBlastMaps(
+  size = 256,
+  grit = 1.65,
+  seed = 20260412,
+  repeat: readonly [number, number] = [9, 5.4],
+): MicroBlastMaps {
+  const rand = mulberry32(seed);
+  const heights = new Float32Array(size * size);
+  for (let i = 0; i < heights.length; i++) {
+    heights[i] = rand() * 0.72 + (rand() > 0.91 ? 0.35 : 0);
+  }
   const smooth = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -142,34 +204,64 @@ export function createMicroBlastMaps(size = 256): MicroBlastMaps {
         (heights[y * size + xm] + heights[y * size + xp] + heights[ym * size + x] + heights[yp * size + x]) * 0.12;
     }
   }
+  return buildNormalAndRoughnessFromHeight(smooth, size, grit, 0.84, 1.0, repeat[0], repeat[1]);
+}
 
+function createAnisotropicBrushMaps(size = 512): MicroBlastMaps {
+  const rand = mulberry32(12012);
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const rowBase = rand();
+    const fineStreak = rand();
+    for (let x = 0; x < size; x++) {
+      const micro = Math.sin((x / size) * Math.PI * 2 * 3 + rowBase * 12) * 0.12;
+      heights[y * size + x] = THREE.MathUtils.clamp(rowBase * 0.65 + fineStreak * 0.25 + micro + rand() * 0.08, 0, 1);
+    }
+  }
+  return buildNormalAndRoughnessFromHeight(heights, size, 2.2, 0.72, 1.0, 2.4, 3.2);
+}
+
+function createCeramicGlazeMaps(size = 256): MicroBlastMaps {
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const h =
+        0.5 +
+        Math.sin(u * 2 + Math.cos(v * 2) * 0.7) * 0.18 +
+        Math.cos(v * 3 - u) * 0.14 +
+        Math.sin(u * 5 + v * 4) * 0.06;
+      heights[y * size + x] = THREE.MathUtils.clamp(h, 0, 1);
+    }
+  }
+  return buildNormalAndRoughnessFromHeight(heights, size, 0.55, 0.88, 1.0, 1.8, 1.2);
+}
+
+/** 017: Architectural Fluted / Reeded Glass vertical cylindrical prism ribs. */
+function createFlutedGlassMaps(size = 512): MicroBlastMaps {
+  const ribs = 14;
   const normalData = new Uint8Array(size * size * 4);
   const roughData = new Uint8Array(size * size * 4);
-  const strength = 1.65;
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const xm = (x - 1 + size) % size;
-      const xp = (x + 1) % size;
-      const ym = (y - 1 + size) % size;
-      const yp = (y + 1) % size;
-
-      const dx = (smooth[y * size + xp] - smooth[y * size + xm]) * strength;
-      const dy = (smooth[yp * size + x] - smooth[ym * size + x]) * strength;
-      const dz = 1.0;
-      const invLen = 1 / Math.hypot(dx, dy, dz);
-
+      const ribPhase = ((x / size) * ribs) % 1;
+      const clamped = Math.max(-0.96, Math.min(0.96, (ribPhase - 0.5) * 1.92));
+      const nx = clamped;
+      const nz = Math.sqrt(Math.max(0.06, 1 - nx * nx));
       const p = (y * size + x) * 4;
-      normalData[p] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
-      normalData[p + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
-      normalData[p + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+
+      normalData[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      normalData[p + 1] = 128;
+      normalData[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
       normalData[p + 3] = 255;
 
-      // Roughness micro-modulation centered around ~0.88..1.0 so material.roughness scales it cleanly
-      const rVal = Math.round((0.84 + smooth[y * size + x] * 0.16) * 255);
-      roughData[p] = rVal;
-      roughData[p + 1] = rVal;
-      roughData[p + 2] = rVal;
+      const seam = Math.pow(Math.abs(clamped), 6);
+      const rv = Math.round((0.18 + seam * 0.65) * 255);
+      roughData[p] = rv;
+      roughData[p + 1] = rv;
+      roughData[p + 2] = rv;
       roughData[p + 3] = 255;
     }
   }
@@ -177,13 +269,13 @@ export function createMicroBlastMaps(size = 256): MicroBlastMaps {
   const normalMap = new THREE.DataTexture(normalData, size, size, THREE.RGBAFormat);
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(9, 5.4);
+  normalMap.repeat.set(4.5, 1);
   normalMap.needsUpdate = true;
 
   const roughnessMap = new THREE.DataTexture(roughData, size, size, THREE.RGBAFormat);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(9, 5.4);
+  roughnessMap.repeat.set(4.5, 1);
   roughnessMap.needsUpdate = true;
 
   return {
@@ -196,10 +288,55 @@ export function createMicroBlastMaps(size = 256): MicroBlastMaps {
   };
 }
 
-/**
- * Generates fine circular lathe/brushed roughness streaks for the copper voice-coil ring
- * and machined rotary knob core.
- */
+function createLiquidMetalMaps(size = 256): MicroBlastMaps {
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const h =
+        0.5 +
+        Math.sin(u * 2 + Math.sin(v * 2) * 1.1) * 0.24 +
+        Math.cos(v * 2 - Math.cos(u * 3) * 0.8) * 0.20 +
+        Math.sin((u + v) * 3) * 0.08;
+      heights[y * size + x] = THREE.MathUtils.clamp(h, 0, 1);
+    }
+  }
+  return buildNormalAndRoughnessFromHeight(heights, size, 1.35, 0.94, 1.0, 1.2, 0.8);
+}
+
+/** Builds all 8 procedural industrial CMF micro-surface maps for the 10 frame styles. */
+export function createCMFSurfaceMaps(): CMFSurfaceMapPack {
+  const blastFine = createMicroBlastMaps(256, 1.65, 20260412, [9, 5.4]);
+  const blastCoarse = createMicroBlastMaps(256, 3.4, 14014, [13, 7.8]);
+  const brushed = createAnisotropicBrushMaps(512);
+  const ceramic = createCeramicGlazeMaps(256);
+  const fluted = createFlutedGlassMaps(512);
+  const frosted = createMicroBlastMaps(256, 2.35, 18018, [14, 8.5]);
+  const liquid = createLiquidMetalMaps(256);
+  const softTouch = createMicroBlastMaps(256, 0.95, 20020, [16, 10]);
+
+  const disposables = [blastFine, blastCoarse, brushed, ceramic, fluted, frosted, liquid, softTouch];
+
+  return {
+    maps: {
+      blastFine,
+      blastCoarse,
+      brushed,
+      ceramic,
+      fluted,
+      frosted,
+      liquid,
+      softTouch,
+      none: { normalMap: null, roughnessMap: null },
+    },
+    dispose() {
+      disposables.forEach(item => item.dispose());
+    },
+  };
+}
+
+/** Generates fine circular lathe/brushed roughness streaks for the copper voice-coil ring. */
 export function createBrushedMetalMap(size = 256): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -223,10 +360,7 @@ export function createBrushedMetalMap(size = 256): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Generates high-precision radial knurling bump map for the MORROR A2 signature
- * emerald-green anodized rotary control ring on the right flank.
- */
+/** Generates radial knurling bump map for the right-flank rotary control ring. */
 export function createKnurlBumpMap(width = 512, height = 64): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -252,10 +386,7 @@ export function createKnurlBumpMap(width = 512, height = 64): THREE.CanvasTextur
   return tex;
 }
 
-/**
- * Generates the crisp vertical silkscreen / laser-etched right-side branding texture
- * ("VITROBOX") inspired by MORROR ART A2's right-flank typography.
- */
+/** Generates crisp vertical laser-etched right-side branding ("VITROBOX"). */
 export function createSideEngravingTexture(accentHex = '#3ddc6f'): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -271,9 +402,7 @@ export function createSideEngravingTexture(accentHex = '#3ddc6f'): THREE.CanvasT
   ctx.textBaseline = 'middle';
   ctx.fillStyle = accentHex;
   ctx.globalAlpha = 0.94;
-
-  const text = 'V I T R O B O X';
-  ctx.fillText(text, 0, 0);
+  ctx.fillText('V I T R O B O X', 0, 0);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -283,8 +412,85 @@ export function createSideEngravingTexture(accentHex = '#3ddc6f'): THREE.CanvasT
 }
 
 /**
- * Generates a soft realistic studio contact shadow + subtle aura tabletop reflection texture.
+ * Generates an industrial laser-engraved micro-plaque texture ("REYNO Lab")
+ * mounted on the lower-rear corner of the right chassis flank.
  */
+export function createReynoLabBadgeTexture(
+  inkHex = '#e6edf4',
+  plateBgHex = '#14171c',
+  borderHex = 'rgba(230, 237, 244, 0.42)',
+): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 300;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Subtle brushed anodized micro-plaque background
+  const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+  bgGrad.addColorStop(0, plateBgHex);
+  bgGrad.addColorStop(0.5, plateBgHex);
+  bgGrad.addColorStop(1, plateBgHex);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle top sheen across nameplate
+  const sheen = ctx.createLinearGradient(0, 0, 0, h);
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
+  sheen.addColorStop(0.48, 'rgba(255, 255, 255, 0.0)');
+  sheen.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, w, h);
+
+  // Crisp precision laser-etched hairline border + miniature corner rivets
+  const pad = 20;
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+
+  ctx.fillStyle = borderHex;
+  for (const [rx, ry] of [
+    [48, 48],
+    [w - 48, 48],
+    [48, h - 48],
+    [w - 48, h - 48],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Precision industrial typography: "REYNO Lab"
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = inkHex;
+
+  // Measure combined "REYNO" (heavy wide-tracked) + "Lab" (clean architectural medium)
+  ctx.font = '800 112px "Space Grotesk", Inter, sans-serif';
+  const reynoW = ctx.measureText('REYNO').width;
+  ctx.font = '500 108px "Space Grotesk", Inter, sans-serif';
+  const labW = ctx.measureText('Lab').width;
+  const gap = 30;
+  const totalW = reynoW + gap + labW;
+  const startX = (w - totalW) * 0.5;
+
+  ctx.textAlign = 'left';
+  ctx.font = '800 112px "Space Grotesk", Inter, sans-serif';
+  ctx.fillText('REYNO', startX, h * 0.53);
+
+  ctx.font = '500 108px "Space Grotesk", Inter, sans-serif';
+  ctx.globalAlpha = 0.88;
+  ctx.fillText('Lab', startX + reynoW + gap, h * 0.53);
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Generates a soft realistic studio contact shadow texture. */
 export function createGroundShadowTexture(size = 512): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -292,7 +498,6 @@ export function createGroundShadowTexture(size = 512): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, size, size);
 
-  // Broad soft ambient occlusion footprint
   const broad = ctx.createRadialGradient(size * 0.5, size * 0.5, size * 0.08, size * 0.5, size * 0.5, size * 0.48);
   broad.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
   broad.addColorStop(0.45, 'rgba(0, 0, 0, 0.28)');
@@ -301,7 +506,6 @@ export function createGroundShadowTexture(size = 512): THREE.CanvasTexture {
   ctx.fillStyle = broad;
   ctx.fillRect(0, 0, size, size);
 
-  // Tight dark core directly beneath the 9.25kg chassis & isolation feet
   const core = ctx.createRadialGradient(size * 0.5, size * 0.5, size * 0.02, size * 0.5, size * 0.5, size * 0.34);
   core.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
   core.addColorStop(0.7, 'rgba(0, 0, 0, 0.42)');
@@ -313,6 +517,5 @@ export function createGroundShadowTexture(size = 512): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
   ctx.restore();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  return tex;
+  return new THREE.CanvasTexture(canvas);
 }

@@ -18,9 +18,10 @@ import { GeminiCavityWaves } from '../GeminiPlayer/GeminiCavityWaves';
 import cabinetHtml from '../GeminiPlayer/GeminiCabinet.html?raw';
 import {
   createBrushedMetalMap,
+  createCMFSurfaceMaps,
   createGroundShadowTexture,
   createKnurlBumpMap,
-  createMicroBlastMaps,
+  createReynoLabBadgeTexture,
   createSideEngravingTexture,
   createStudioEnvironment,
 } from './pbrStudioEnv';
@@ -348,13 +349,15 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     backScene.environment = envTex;
     frontScene.environment = envTex;
 
-    const blastMaps = createMicroBlastMaps(256);
+    const cmfMaps = createCMFSurfaceMaps();
     const brushedMap = createBrushedMetalMap(256);
     const knurlMap = createKnurlBumpMap(512, 64);
-    let engravingTex = createSideEngravingTexture(PBR_FINISH_PRESETS[liveRef.current.finishId].engravingColor);
+    const initPreset = PBR_FINISH_PRESETS[liveRef.current.finishId] ?? PBR_FINISH_PRESETS.graphite;
+    let engravingTex = createSideEngravingTexture(initPreset.engravingColor);
+    let reynoBadgeTex = createReynoLabBadgeTexture(initPreset.badgeInk, initPreset.badgeBg, initPreset.badgeBorder);
     const groundShadowTex = createGroundShadowTexture(512);
 
-    const mats = createPBRMaterialPack(blastMaps, brushedMap, knurlMap, engravingTex, groundShadowTex);
+    const mats = createPBRMaterialPack(cmfMaps, brushedMap, knurlMap, engravingTex, reynoBadgeTex, groundShadowTex);
     const rig = buildPBRCabinetRig(mats);
     const whiteCat = createPBRWhiteCat();
     const christmasScene = createPBRChristmasScene();
@@ -369,8 +372,10 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       const isChristmas = cur.screen === 'christmas';
       const tlLightHex = isChristmas ? '#7cc8ff' : cur.palette[4];
       const brLightHex = isChristmas ? '#ffae58' : cur.palette[5];
+      const activePreset = PBR_FINISH_PRESETS[cur.finishId] ?? PBR_FINISH_PRESETS.graphite;
       applyFinishToMaterials(
         mats,
+        cmfMaps,
         cur.finishId,
         isChristmas ? '#142636' : cur.palette[0],
         tlLightHex,
@@ -378,18 +383,24 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         cur.settings.glassSheen,
         cur.backgroundColor,
       );
+      rig.setTranslucentCore(Boolean(activePreset.shellGlowRim), tlLightHex, brLightHex);
       for (const woofer of rig.woofers) {
         woofer.diaphragmMat.uniforms.uSheen.value = cur.settings.glassSheen;
       }
       rig.cavityLightTL.color.set(tlLightHex);
       rig.cavityLightBR.color.set(brLightHex);
 
-      const nextEngravingColor = PBR_FINISH_PRESETS[cur.finishId]?.engravingColor ?? '#3ee074';
-      const nextTex = createSideEngravingTexture(nextEngravingColor);
+      const nextTex = createSideEngravingTexture(activePreset.engravingColor);
       mats.sideEngraving.map = nextTex;
       mats.sideEngraving.needsUpdate = true;
       engravingTex.dispose();
       engravingTex = nextTex;
+
+      const nextBadge = createReynoLabBadgeTexture(activePreset.badgeInk, activePreset.badgeBg, activePreset.badgeBorder);
+      mats.reynoLabBadge.map = nextBadge;
+      mats.reynoLabBadge.needsUpdate = true;
+      reynoBadgeTex.dispose();
+      reynoBadgeTex = nextBadge;
     };
     syncFinish();
 
@@ -685,10 +696,11 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       whiteCat.dispose();
       rig.dispose();
       mats.dispose();
-      blastMaps.dispose();
+      cmfMaps.dispose();
       brushedMap.dispose();
       knurlMap.dispose();
       engravingTex.dispose();
+      reynoBadgeTex.dispose();
       groundShadowTex.dispose();
       envTex.dispose();
       renderer.dispose();

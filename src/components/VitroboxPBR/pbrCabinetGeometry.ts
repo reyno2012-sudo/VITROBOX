@@ -94,13 +94,26 @@ function createHollowFrameGeo(
     bevelSegments,
     curveSegments: 20,
   });
-  // Normalize UVs so procedural sandblast tiles cleanly at real physical proportions
+  // Normalize tri-planar UVs cleanly onto cabinet width/height/depth so fluted ribs, brushed grain, and sandblast stay uniform
+  geo.computeVertexNormals();
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
   const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, (uv.getX(i) + outerW / 2) / outerW, (uv.getY(i) + outerH / 2) / outerH);
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    if (Math.abs(nx) > 0.7) {
+      uv.setXY(i, (pz / CABINET_DIMS.depth) * 0.25 + 0.5, (py + outerH / 2) / outerH);
+    } else if (Math.abs(ny) > 0.7) {
+      uv.setXY(i, (px + outerW / 2) / outerW, (pz / CABINET_DIMS.depth) * 0.25 + 0.5);
+    } else {
+      uv.setXY(i, (px + outerW / 2) / outerW, (py + outerH / 2) / outerH);
+    }
   }
   uv.needsUpdate = true;
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -155,6 +168,7 @@ export interface PBRCabinetRig {
   knobInteractive: THREE.Object3D;
   knobRing: THREE.Mesh;
   groundShadowMesh: THREE.Mesh;
+  setTranslucentCore: (visible: boolean, tlHex: string, brHex: string) => void;
   dispose: () => void;
 }
 
@@ -492,6 +506,21 @@ export function buildPBRCabinetRig(mats: PBRMaterialPack): PBRCabinetRig {
   brandMesh.position.set(0.02, -0.78, 0.006);
   rightFlank.add(brandMesh);
 
+  // 4c-2. Precision Machined "REYNO Lab" Micro-Plaque on lower-rear corner of right flank
+  const plaqueGroup = new THREE.Group();
+  plaqueGroup.position.set(0.295, -2.205, 0.004);
+  rightFlank.add(plaqueGroup);
+
+  const plaqueBaseGeo = track(new THREE.BoxGeometry(0.495, 0.146, 0.010));
+  const plaqueBase = new THREE.Mesh(plaqueBaseGeo, mats.cncChamfer);
+  plaqueBase.position.z = 0.002;
+  plaqueGroup.add(plaqueBase);
+
+  const plaqueFaceGeo = track(new THREE.PlaneGeometry(0.482, 0.136));
+  const plaqueFace = new THREE.Mesh(plaqueFaceGeo, mats.reynoLabBadge);
+  plaqueFace.position.z = 0.0085;
+  plaqueGroup.add(plaqueFace);
+
   // 4d. Hidden Lower Pill-Shaped Recessed I/O Cutout with Emerald Trim (left flank lower)
   const leftFlank = new THREE.Group();
   leftFlank.position.set(-halfW - 0.015, 0, 0);
@@ -669,6 +698,31 @@ export function buildPBRCabinetRig(mats: PBRMaterialPack): PBRCabinetRig {
   const wooferBR = buildCoaxialWoofer(CABINET_DIMS.wooferBR, mats, disposables);
   speakersGroup.add(wooferTL.group, wooferBR.group);
 
+  // 6. Dual-pass Translucent Shell Optical Core Bars (strictly active for Fluted Glass 017 & Frosted Glass 018!)
+  // Embedded exclusively inside the bezel rim outside the inner glass aperture so they never enter the clear display.
+  const coreTLMat = new THREE.MeshBasicMaterial({ color: '#22c7ff' });
+  const coreBRMat = new THREE.MeshBasicMaterial({ color: '#ff7a29' });
+  const coreBackGroup = new THREE.Group();
+  const coreFrontGroup = new THREE.Group();
+  coreBackGroup.visible = false;
+  coreFrontGroup.visible = false;
+  backRoot.add(coreBackGroup);
+  frontRoot.add(coreFrontGroup);
+
+  const buildCoreBars = (target: THREE.Group, zPos: number, zThick: number) => {
+    const leftBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 3.6, zThick)), coreTLMat);
+    leftBar.position.set(-halfW + 0.16, 0.35, zPos);
+    const topLBar = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 0.14, zThick)), coreTLMat);
+    topLBar.position.set(-2.0, halfH - 0.16, zPos);
+    const rightBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 3.6, zThick)), coreBRMat);
+    rightBar.position.set(halfW - 0.16, -0.35, zPos);
+    const botRBar = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 0.14, zThick)), coreBRMat);
+    botRBar.position.set(1.9, -halfH + 0.16, zPos);
+    target.add(leftBar, topLBar, rightBar, botRBar);
+  };
+  buildCoreBars(coreBackGroup, -0.05, 0.52);
+  buildCoreBars(coreFrontGroup, 0.44, 0.08);
+
   return {
     backRoot,
     frontRoot,
@@ -681,8 +735,16 @@ export function buildPBRCabinetRig(mats: PBRMaterialPack): PBRCabinetRig {
     knobInteractive: knobGroup,
     knobRing,
     groundShadowMesh,
+    setTranslucentCore(visible: boolean, tlHex: string, brHex: string) {
+      coreBackGroup.visible = visible;
+      coreFrontGroup.visible = visible;
+      coreTLMat.color.set(tlHex);
+      coreBRMat.color.set(brHex);
+    },
     dispose() {
       disposables.forEach(g => g.dispose());
+      coreTLMat.dispose();
+      coreBRMat.dispose();
       [wooferTL, wooferBR].forEach(w => {
         w.diaphragmMat.dispose();
         if (w.hitMesh.material instanceof THREE.Material) w.hitMesh.material.dispose();

@@ -1,108 +1,310 @@
 /**
- * [INPUT]: depends on three, FrameMaterial from constants/frameMaterials, texture helpers from pbrStudioEnv
- * [OUTPUT]: exports PBRFinishPreset, PBRMaterialPack, createPBRMaterialPack, applyFinishToMaterials
- * [POS]: industrial CMF material library mapping VITROBOX finishes to anodized aluminum, CNC chamfer, AR optical glass, concave diaphragm, and copper voice-coil shaders
+ * [INPUT]: depends on three, FrameMaterial from constants/frameMaterials, CMFSurfaceMapPack & CMFSurfaceMapKey from pbrStudioEnv
+ * [OUTPUT]: exports PBRFinishPreset, PBR_FINISH_PRESETS, PBRMaterialPack, createPBRMaterialPack, applyFinishToMaterials
+ * [POS]: 10-finish industrial CMF material library mapping VITROBOX finishes (Graphite, Anodized Silver, Anisotropic Brushed Steel, Bead-Blasted Tungsten CNC, PVD Champagne Gold, Kiln Ceramic Glaze, Fluted Glass, Frosted Translucent, Liquid Metal, Soft-Touch Vermilion) to Three.js PBR shaders plus REYNO Lab side plaque material
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import * as THREE from 'three';
 import type { FrameMaterial } from '../../constants/frameMaterials';
-import type { MicroBlastMaps } from './pbrStudioEnv';
+import type { CMFSurfaceMapKey, CMFSurfaceMapPack } from './pbrStudioEnv';
 
 export interface PBRFinishPreset {
+  mapType: CMFSurfaceMapKey;
+  normalScale: number;
   bodyColor: string;
   bodyMetalness: number;
   bodyRoughness: number;
   bodyClearcoat: number;
   bodyClearcoatRoughness: number;
+  anisotropy?: number;
+  iridescence?: number;
+  sheen?: number;
+  sheenRoughness?: number;
+  sheenColor?: string;
+  transmission?: number;
+  thickness?: number;
+  ior?: number;
+  attenuationColor?: string;
+  attenuationDistance?: number;
+  envMapIntensity?: number;
   chamferColor: string;
   chamferMetalness: number;
   chamferRoughness: number;
+  chamferClearcoat?: number;
   innerWallColor: string;
   innerWallRoughness: number;
+  innerWallMetalness?: number;
   knobRingColor: string;
   knobAccentEmissive: string;
   engravingColor: string;
+  badgeInk: string;
+  badgeBg: string;
+  badgeBorder: string;
+  shellGlowRim?: number;
 }
 
 /**
- * Calibrated physical CMF values for all 5 VITROBOX finishes, anchored to
- * MORROR ART A2's matte anodized 6-series aluminum and Apple/Leica CNC standards.
+ * Calibrated physical CMF values for all 10 VITROBOX industrial finishes.
  */
 export const PBR_FINISH_PRESETS: Record<FrameMaterial['id'], PBRFinishPreset> = {
   graphite: {
+    mapType: 'blastFine',
+    normalScale: 0.055,
     bodyColor: '#2c3037',
     bodyMetalness: 0.88,
     bodyRoughness: 0.34,
     bodyClearcoat: 0.18,
     bodyClearcoatRoughness: 0.40,
+    envMapIntensity: 1.45,
     chamferColor: '#7b8491',
     chamferMetalness: 0.95,
     chamferRoughness: 0.19,
     innerWallColor: '#15181d',
     innerWallRoughness: 0.24,
-    knobRingColor: '#2cd663', // MORROR A2 signature anodized emerald green
-    knobAccentEmissive: '#0c401d',
-    engravingColor: '#4ef082',
-  },
-  spaceblack: {
-    bodyColor: '#1b1d22',
-    bodyMetalness: 0.91,
-    bodyRoughness: 0.30,
-    bodyClearcoat: 0.22,
-    bodyClearcoatRoughness: 0.34,
-    chamferColor: '#d4dae3', // High-contrast bright diamond-cut raw CNC chamfer
-    chamferMetalness: 0.98,
-    chamferRoughness: 0.12,
-    innerWallColor: '#111317',
-    innerWallRoughness: 0.23,
+    innerWallMetalness: 0.72,
     knobRingColor: '#2cd663',
     knobAccentEmissive: '#0c401d',
-    engravingColor: '#56f288',
+    engravingColor: '#4ef082',
+    badgeInk: '#e6edf4',
+    badgeBg: '#171a20',
+    badgeBorder: 'rgba(230, 237, 244, 0.38)',
   },
-  titanium: {
-    bodyColor: '#a29b90',
-    bodyMetalness: 0.93,
-    bodyRoughness: 0.29,
-    bodyClearcoat: 0.12,
-    bodyClearcoatRoughness: 0.38,
-    chamferColor: '#e2dcd2',
-    chamferMetalness: 0.97,
-    chamferRoughness: 0.14,
-    innerWallColor: '#403c37',
-    innerWallRoughness: 0.25,
-    knobRingColor: '#36c968',
-    knobAccentEmissive: '#0a3318',
-    engravingColor: '#e6e0d6',
-  },
-  bronze: {
-    bodyColor: '#a66840',
-    bodyMetalness: 0.94,
+  anodized_silver: {
+    mapType: 'blastFine',
+    normalScale: 0.042,
+    bodyColor: '#d4dbe3',
+    bodyMetalness: 0.92,
     bodyRoughness: 0.27,
-    bodyClearcoat: 0.18,
-    bodyClearcoatRoughness: 0.32,
-    chamferColor: '#efc49e',
-    chamferMetalness: 0.98,
-    chamferRoughness: 0.13,
-    innerWallColor: '#3e2618',
-    innerWallRoughness: 0.24,
-    knobRingColor: '#e2a367',
-    knobAccentEmissive: '#3d220d',
-    engravingColor: '#f5cda9',
-  },
-  plum: {
-    bodyColor: '#664056',
-    bodyMetalness: 0.90,
-    bodyRoughness: 0.30,
-    bodyClearcoat: 0.22,
+    bodyClearcoat: 0.14,
     bodyClearcoatRoughness: 0.34,
-    chamferColor: '#d8b7cc',
-    chamferMetalness: 0.96,
-    chamferRoughness: 0.15,
-    innerWallColor: '#291922',
-    innerWallRoughness: 0.25,
-    knobRingColor: '#c993b6',
-    knobAccentEmissive: '#301426',
-    engravingColor: '#e7c7dc',
+    envMapIntensity: 1.55,
+    chamferColor: '#f7fbff',
+    chamferMetalness: 0.99,
+    chamferRoughness: 0.08,
+    chamferClearcoat: 0.35,
+    innerWallColor: '#8f99a6',
+    innerWallRoughness: 0.26,
+    innerWallMetalness: 0.78,
+    knobRingColor: '#38bdf8',
+    knobAccentEmissive: '#0c3654',
+    engravingColor: '#273444',
+    badgeInk: '#1c242e',
+    badgeBg: '#e4eaf0',
+    badgeBorder: 'rgba(28, 36, 46, 0.38)',
+  },
+  brushed_steel: {
+    mapType: 'brushed',
+    normalScale: 0.11,
+    bodyColor: '#bec5ce',
+    bodyMetalness: 0.97,
+    bodyRoughness: 0.24,
+    bodyClearcoat: 0.22,
+    bodyClearcoatRoughness: 0.20,
+    anisotropy: 0.95,
+    envMapIntensity: 1.72,
+    chamferColor: '#f2f6fa',
+    chamferMetalness: 1.0,
+    chamferRoughness: 0.07,
+    chamferClearcoat: 0.40,
+    innerWallColor: '#58606b',
+    innerWallRoughness: 0.22,
+    innerWallMetalness: 0.85,
+    knobRingColor: '#d6dde6',
+    knobAccentEmissive: '#1e242c',
+    engravingColor: '#222830',
+    badgeInk: '#181e26',
+    badgeBg: '#cfd6df',
+    badgeBorder: 'rgba(24, 30, 38, 0.42)',
+  },
+  beadblast_cnc: {
+    mapType: 'blastCoarse',
+    normalScale: 0.145,
+    bodyColor: '#34373e',
+    bodyMetalness: 0.78,
+    bodyRoughness: 0.54,
+    bodyClearcoat: 0.04,
+    bodyClearcoatRoughness: 0.65,
+    envMapIntensity: 1.22,
+    chamferColor: '#ffffff',
+    chamferMetalness: 1.0,
+    chamferRoughness: 0.045,
+    chamferClearcoat: 0.60,
+    innerWallColor: '#1b1e23',
+    innerWallRoughness: 0.36,
+    innerWallMetalness: 0.65,
+    knobRingColor: '#f97316',
+    knobAccentEmissive: '#4d1f05',
+    engravingColor: '#fb923c',
+    badgeInk: '#f4f7fb',
+    badgeBg: '#1c1f25',
+    badgeBorder: 'rgba(255, 255, 255, 0.48)',
+  },
+  pvd_champagne: {
+    mapType: 'none',
+    normalScale: 0.0,
+    bodyColor: '#dfc07c',
+    bodyMetalness: 1.0,
+    bodyRoughness: 0.065,
+    bodyClearcoat: 0.72,
+    bodyClearcoatRoughness: 0.04,
+    anisotropy: 0.25,
+    iridescence: 0.14,
+    envMapIntensity: 1.88,
+    chamferColor: '#fff3ce',
+    chamferMetalness: 1.0,
+    chamferRoughness: 0.035,
+    chamferClearcoat: 0.80,
+    innerWallColor: '#2b2217',
+    innerWallRoughness: 0.22,
+    innerWallMetalness: 0.82,
+    knobRingColor: '#efd18a',
+    knobAccentEmissive: '#4a3410',
+    engravingColor: '#3b280b',
+    badgeInk: '#ffeec2',
+    badgeBg: '#271e10',
+    badgeBorder: 'rgba(255, 232, 176, 0.55)',
+  },
+  ceramic_glaze: {
+    mapType: 'ceramic',
+    normalScale: 0.025,
+    bodyColor: '#e8e2d6',
+    bodyMetalness: 0.0,
+    bodyRoughness: 0.16,
+    bodyClearcoat: 1.0,
+    bodyClearcoatRoughness: 0.05,
+    iridescence: 0.06,
+    sheen: 0.22,
+    sheenRoughness: 0.5,
+    sheenColor: '#fffbf2',
+    ior: 1.54,
+    envMapIntensity: 1.38,
+    chamferColor: '#d7be92',
+    chamferMetalness: 0.88,
+    chamferRoughness: 0.18,
+    chamferClearcoat: 0.50,
+    innerWallColor: '#cfc8bc',
+    innerWallRoughness: 0.28,
+    innerWallMetalness: 0.08,
+    knobRingColor: '#c8a872',
+    knobAccentEmissive: '#3b2b12',
+    engravingColor: '#786240',
+    badgeInk: '#4e3f2a',
+    badgeBg: '#f3ede2',
+    badgeBorder: 'rgba(140, 114, 74, 0.48)',
+  },
+  fluted_glass: {
+    mapType: 'fluted',
+    normalScale: 0.92,
+    bodyColor: '#dce9f0',
+    bodyMetalness: 0.05,
+    bodyRoughness: 0.10,
+    bodyClearcoat: 1.0,
+    bodyClearcoatRoughness: 0.04,
+    iridescence: 0.26,
+    transmission: 0.78,
+    thickness: 1.25,
+    ior: 1.52,
+    attenuationColor: '#d4e8f2',
+    attenuationDistance: 2.2,
+    envMapIntensity: 1.85,
+    chamferColor: '#edf6fb',
+    chamferMetalness: 0.25,
+    chamferRoughness: 0.08,
+    chamferClearcoat: 1.0,
+    innerWallColor: '#8ba4b4',
+    innerWallRoughness: 0.18,
+    innerWallMetalness: 0.35,
+    knobRingColor: '#60a5fa',
+    knobAccentEmissive: '#10345c',
+    engravingColor: '#1f364a',
+    badgeInk: '#162838',
+    badgeBg: '#e4f0f6',
+    badgeBorder: 'rgba(22, 40, 56, 0.42)',
+    shellGlowRim: 0.72,
+  },
+  frosted_poly: {
+    mapType: 'frosted',
+    normalScale: 0.14,
+    bodyColor: '#e6eef2',
+    bodyMetalness: 0.0,
+    bodyRoughness: 0.44,
+    bodyClearcoat: 0.22,
+    bodyClearcoatRoughness: 0.38,
+    iridescence: 0.08,
+    sheen: 0.45,
+    sheenRoughness: 0.5,
+    sheenColor: '#ffffff',
+    transmission: 0.66,
+    thickness: 1.4,
+    ior: 1.49,
+    attenuationColor: '#e4eef5',
+    attenuationDistance: 1.8,
+    envMapIntensity: 1.35,
+    chamferColor: '#f3f8fc',
+    chamferMetalness: 0.15,
+    chamferRoughness: 0.28,
+    chamferClearcoat: 0.35,
+    innerWallColor: '#b4c2cc',
+    innerWallRoughness: 0.38,
+    innerWallMetalness: 0.12,
+    knobRingColor: '#fb923c',
+    knobAccentEmissive: '#4d2208',
+    engravingColor: '#334155',
+    badgeInk: '#223040',
+    badgeBg: '#edf3f7',
+    badgeBorder: 'rgba(34, 48, 64, 0.36)',
+    shellGlowRim: 0.85,
+  },
+  liquid_metal: {
+    mapType: 'liquid',
+    normalScale: 0.24,
+    bodyColor: '#e8eef5',
+    bodyMetalness: 1.0,
+    bodyRoughness: 0.018,
+    bodyClearcoat: 1.0,
+    bodyClearcoatRoughness: 0.01,
+    iridescence: 0.28,
+    envMapIntensity: 2.25,
+    chamferColor: '#ffffff',
+    chamferMetalness: 1.0,
+    chamferRoughness: 0.012,
+    chamferClearcoat: 1.0,
+    innerWallColor: '#6b7482',
+    innerWallRoughness: 0.08,
+    innerWallMetalness: 0.98,
+    knobRingColor: '#e2e8f0',
+    knobAccentEmissive: '#1e293b',
+    engravingColor: '#1e2630',
+    badgeInk: '#f4f8ff',
+    badgeBg: '#171c24',
+    badgeBorder: 'rgba(244, 248, 255, 0.56)',
+  },
+  soft_touch_vermilion: {
+    mapType: 'softTouch',
+    normalScale: 0.045,
+    bodyColor: '#b82b12',
+    bodyMetalness: 0.0,
+    bodyRoughness: 0.82,
+    bodyClearcoat: 0.0,
+    bodyClearcoatRoughness: 0.85,
+    sheen: 0.42,
+    sheenRoughness: 0.72,
+    sheenColor: '#eb5e38',
+    ior: 1.46,
+    envMapIntensity: 0.58,
+    chamferColor: '#cb3a1d',
+    chamferMetalness: 0.04,
+    chamferRoughness: 0.68,
+    chamferClearcoat: 0.02,
+    innerWallColor: '#611608',
+    innerWallRoughness: 0.68,
+    innerWallMetalness: 0.04,
+    knobRingColor: '#f7f3eb',
+    knobAccentEmissive: '#383028',
+    engravingColor: '#ffe4d8',
+    badgeInk: '#fff4ee',
+    badgeBg: '#821c0a',
+    badgeBorder: 'rgba(255, 244, 238, 0.48)',
   },
 };
 
@@ -330,18 +532,21 @@ export interface PBRMaterialPack {
   ioPortDark: THREE.MeshStandardMaterial;
   isolationFoot: THREE.MeshStandardMaterial;
   sideEngraving: THREE.MeshBasicMaterial;
+  reynoLabBadge: THREE.MeshBasicMaterial;
   groundShadow: THREE.MeshBasicMaterial;
   dispose: () => void;
 }
 
 export function createPBRMaterialPack(
-  blastMaps: MicroBlastMaps,
+  cmfMaps: CMFSurfaceMapPack,
   brushedMap: THREE.CanvasTexture,
   knurlBumpMap: THREE.CanvasTexture,
   engravingTex: THREE.CanvasTexture,
+  reynoBadgeTex: THREE.CanvasTexture,
   groundShadowTex: THREE.CanvasTexture,
 ): PBRMaterialPack {
   const finish = PBR_FINISH_PRESETS.graphite;
+  const blastMaps = cmfMaps.maps.blastFine;
 
   const bodyMetal = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(finish.bodyColor),
@@ -350,9 +555,9 @@ export function createPBRMaterialPack(
     clearcoat: finish.bodyClearcoat,
     clearcoatRoughness: finish.bodyClearcoatRoughness,
     normalMap: blastMaps.normalMap,
-    normalScale: new THREE.Vector2(0.055, 0.055),
+    normalScale: new THREE.Vector2(finish.normalScale, finish.normalScale),
     roughnessMap: blastMaps.roughnessMap,
-    envMapIntensity: 1.45,
+    envMapIntensity: finish.envMapIntensity ?? 1.45,
   });
 
   const cncChamfer = new THREE.MeshPhysicalMaterial({
@@ -539,6 +744,11 @@ export function createPBRMaterialPack(
     depthWrite: false,
   });
 
+  const reynoLabBadge = new THREE.MeshBasicMaterial({
+    map: reynoBadgeTex,
+    transparent: false,
+  });
+
   const groundShadow = new THREE.MeshBasicMaterial({
     map: groundShadowTex,
     transparent: true,
@@ -566,6 +776,7 @@ export function createPBRMaterialPack(
     ioPortDark,
     isolationFoot,
     sideEngraving,
+    reynoLabBadge,
     groundShadow,
     dispose() {
       [
@@ -573,7 +784,7 @@ export function createPBRMaterialPack(
         rearBacklightGlass, frontOpticalGlass, glassEdgeBevel, speakerBarrel,
         speakerSurround, copperVoiceCoil, concaveGlassDiaphragm, knurledKnobRing,
         knobCenterCap, screwMetal, ioTrimGreen, ioPortDark, isolationFoot,
-        sideEngraving, groundShadow,
+        sideEngraving, reynoLabBadge, groundShadow,
       ].forEach(m => m.dispose());
     },
   };
@@ -581,6 +792,7 @@ export function createPBRMaterialPack(
 
 export function applyFinishToMaterials(
   pack: PBRMaterialPack,
+  cmfMaps: CMFSurfaceMapPack,
   finishId: FrameMaterial['id'],
   auraBgHex: string,
   auraTL: string,
@@ -589,19 +801,41 @@ export function applyFinishToMaterials(
   roomBgHex: string,
 ) {
   const preset = PBR_FINISH_PRESETS[finishId] ?? PBR_FINISH_PRESETS.graphite;
+  const surface = cmfMaps.maps[preset.mapType] ?? cmfMaps.maps.none;
 
   pack.bodyMetal.color.set(preset.bodyColor);
   pack.bodyMetal.metalness = preset.bodyMetalness;
   pack.bodyMetal.roughness = preset.bodyRoughness;
   pack.bodyMetal.clearcoat = preset.bodyClearcoat;
   pack.bodyMetal.clearcoatRoughness = preset.bodyClearcoatRoughness;
+  pack.bodyMetal.anisotropy = preset.anisotropy ?? 0;
+  pack.bodyMetal.iridescence = preset.iridescence ?? 0;
+  pack.bodyMetal.iridescenceIOR = 1.38;
+  pack.bodyMetal.sheen = preset.sheen ?? 0;
+  pack.bodyMetal.sheenRoughness = preset.sheenRoughness ?? 0.5;
+  pack.bodyMetal.sheenColor.set(preset.sheenColor ?? '#ffffff');
+  pack.bodyMetal.transmission = preset.transmission ?? 0;
+  pack.bodyMetal.thickness = preset.thickness ?? 0;
+  pack.bodyMetal.ior = preset.ior ?? 1.5;
+  pack.bodyMetal.attenuationColor.set(preset.attenuationColor ?? '#ffffff');
+  pack.bodyMetal.attenuationDistance = preset.attenuationDistance ?? 2.0;
+  pack.bodyMetal.transparent = (preset.transmission ?? 0) > 0;
+  pack.bodyMetal.envMapIntensity = preset.envMapIntensity ?? 1.45;
+  pack.bodyMetal.normalMap = surface.normalMap;
+  pack.bodyMetal.roughnessMap = surface.roughnessMap;
+  pack.bodyMetal.normalScale.set(preset.normalScale, preset.normalScale);
+  pack.bodyMetal.needsUpdate = true;
 
   pack.cncChamfer.color.set(preset.chamferColor);
   pack.cncChamfer.metalness = preset.chamferMetalness;
   pack.cncChamfer.roughness = preset.chamferRoughness;
+  pack.cncChamfer.clearcoat = preset.chamferClearcoat ?? 0.25;
+  pack.cncChamfer.needsUpdate = true;
 
   pack.innerWallMetal.color.set(preset.innerWallColor);
   pack.innerWallMetal.roughness = preset.innerWallRoughness;
+  pack.innerWallMetal.metalness = preset.innerWallMetalness ?? 0.72;
+  pack.innerWallMetal.needsUpdate = true;
 
   pack.knurledKnobRing.color.set(preset.knobRingColor);
   pack.knurledKnobRing.emissive.set(preset.knobAccentEmissive);
