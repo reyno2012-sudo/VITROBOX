@@ -54,6 +54,7 @@ export class AudioEngine {
 
   private onTimeUpdateCallback: ((time: number, duration: number) => void) | null = null;
   private onStateChangeCallback: ((isPlaying: boolean) => void) | null = null;
+  private onEndedCallback: (() => void) | null = null;
 
   private initContext() {
     if (!this.ctx) {
@@ -114,6 +115,10 @@ export class AudioEngine {
     return this.volume;
   }
 
+  public unlockContext() {
+    this.initContext();
+  }
+
   public playBassPulse() {
     if (this.externalAudioLocked || this.externalPlaybackActive) return;
     this.initContext();
@@ -138,10 +143,12 @@ export class AudioEngine {
 
   public setCallbacks(
     onTimeUpdate: (time: number, duration: number) => void,
-    onStateChange: (isPlaying: boolean) => void
+    onStateChange: (isPlaying: boolean) => void,
+    onEnded?: () => void
   ) {
     this.onTimeUpdateCallback = onTimeUpdate;
     this.onStateChangeCallback = onStateChange;
+    this.onEndedCallback = onEnded ?? null;
   }
 
   public loadTrack(track: Track, autoPlay = true) {
@@ -199,6 +206,9 @@ export class AudioEngine {
         this.pause();
         this.currentTime = 0;
         this.onTimeUpdateCallback?.(0, this.duration);
+        if (!this.externalAudioLocked) {
+          this.onEndedCallback?.();
+        }
       });
     }
 
@@ -314,7 +324,13 @@ export class AudioEngine {
       if (this.isSynthesizing) {
         this.currentTime += delta;
         if (this.currentTime >= this.duration) {
+          this.pause();
           this.currentTime = 0;
+          this.onTimeUpdateCallback?.(0, this.duration);
+          if (!this.externalAudioLocked) {
+            this.onEndedCallback?.();
+          }
+          return;
         }
         this.onTimeUpdateCallback?.(this.currentTime, this.duration);
       }

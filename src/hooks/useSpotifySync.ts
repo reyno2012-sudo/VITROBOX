@@ -110,7 +110,6 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     isSyncActiveRef.current = active;
     setIsSyncActiveState(active);
     if (active) {
-      globalAudioEngine.pause();
       if (currentSpotifyTrackRef.current) {
         globalAudioEngine.setExternalAudioLock(true);
       }
