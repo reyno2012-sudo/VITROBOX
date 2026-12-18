@@ -38,6 +38,41 @@ const markup = { __html: cabinetHtml };
 const PERSPECTIVE_PX = 1900;
 const WORLD_UNIT = 100; // 100 CSS px = 1.0 Three.js unit
 
+interface IntroShowcaseKeyframe {
+  t: number;
+  yaw: number;
+  pitch: number;
+  zoomMul: number;
+}
+
+const INTRO_SHOWCASE_DELAY_MS = 620;
+const INTRO_SHOWCASE_DURATION_MS = 4600;
+const INTRO_SHOWCASE_KEYFRAMES: readonly IntroShowcaseKeyframe[] = [
+  { t: 0.0, yaw: 0, pitch: 0, zoomMul: 1.0 },
+  { t: 0.46, yaw: -30, pitch: 0, zoomMul: 0.9 },
+  { t: 0.56, yaw: -30, pitch: 0, zoomMul: 0.9 },
+  { t: 1.0, yaw: 0, pitch: 0, zoomMul: 1.0 },
+];
+
+function sampleIntroShowcase(progress: number): { yaw: number; pitch: number; zoomMul: number } {
+  const u = Math.max(0, Math.min(1, progress));
+  for (let i = 0; i < INTRO_SHOWCASE_KEYFRAMES.length - 1; i++) {
+    const a = INTRO_SHOWCASE_KEYFRAMES[i];
+    const b = INTRO_SHOWCASE_KEYFRAMES[i + 1];
+    if (u <= b.t || i === INTRO_SHOWCASE_KEYFRAMES.length - 2) {
+      const local = Math.max(0, Math.min(1, (u - a.t) / Math.max(0.0001, b.t - a.t)));
+      // Quintic smootherstep: zero velocity & zero jerk at every turn
+      const s = local * local * local * (local * (local * 6 - 15) + 10);
+      return {
+        yaw: a.yaw + (b.yaw - a.yaw) * s,
+        pitch: a.pitch + (b.pitch - a.pitch) * s,
+        zoomMul: a.zoomMul + (b.zoomMul - a.zoomMul) * s,
+      };
+    }
+  }
+  return { yaw: 0, pitch: 0, zoomMul: 1.0 };
+}
+
 const AURA_PALETTES = {
   pure_white: ['#dce7eb', '#c4d4da', 'rgba(56,189,248,.72)', 'rgba(251,146,60,.62)', '#38bdf8', '#fb923c'],
   warm_amber: ['#e5e2d9', '#cdc7bc', 'rgba(56,189,248,.72)', 'rgba(251,146,60,.68)', '#60a5fa', '#fb923c'],
@@ -104,6 +139,13 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   const pulseFrame = useRef(0);
   const pointer = useRef<{ id: number; x: number; y: number; startX: number; startY: number; captured: boolean } | null>(null);
   const knobSpinRef = useRef(0);
+  const introShowcaseRef = useRef<{ active: boolean; startMs: number; durationMs: number; snowImpulseStage: number }>({
+    active: false,
+    startMs: 0,
+    durationMs: INTRO_SHOWCASE_DURATION_MS,
+    snowImpulseStage: 0,
+  });
+  const livePoseRef = useRef({ yaw: 0, pitch: 0 });
   const view = cabinetViews.find(camera => camera.id === settings.cameraView) ?? cabinetViews[0];
   const screen = props.mode === 'minimalist' ? 'ambient' : settings.displayMode;
 
@@ -172,6 +214,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   }, []);
 
   useEffect(() => {
+    introShowcaseRef.current.active = false;
     setRotation({ pitch: view.pitch, yaw: view.yaw });
     pointer.current = null;
     setDragging(false);
@@ -191,8 +234,9 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       const current = liveRef.current;
       if (current.isFullscreen || (event.target as Element).closest('button, input, [data-track-index]')) return;
       event.preventDefault();
+      introShowcaseRef.current.active = false;
       current.onVisualSettingsChange?.({
-        cameraZoom: Math.max(0.75, Math.min(1.3, current.settings.cameraZoom - event.deltaY * 0.0008)),
+        cameraZoom: Math.max(0.65, Math.min(1.35, current.settings.cameraZoom - event.deltaY * 0.0008)),
       });
     };
     element.addEventListener('wheel', wheel, { passive: false });
@@ -367,6 +411,8 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     backScene.add(rig.backRoot);
     frontScene.add(rig.frontRoot);
 
+    let baseShadowOpacity = 0.68;
+
     const syncFinish = () => {
       const cur = liveRef.current;
       const isChristmas = cur.screen === 'christmas';
@@ -383,6 +429,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         cur.settings.glassSheen,
         cur.backgroundColor,
       );
+      baseShadowOpacity = mats.groundShadow.opacity;
       rig.setTranslucentCore(Boolean(activePreset.shellGlowRim), tlLightHex, brLightHex);
       for (const woofer of rig.woofers) {
         woofer.diaphragmMat.uniforms.uSheen.value = cur.settings.glassSheen;
@@ -511,7 +558,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       return null;
     };
 
-    // Reusable vectors for exact 4-corner front-aperture clip-path projection
+    // Reusable vectors for exact 4-corner front-aperture clip-path projection & 8-corner zero-clip envelope
     const { innerHalfW, innerHalfH, frontGlassZ } = CABINET_DIMS;
     const apertureCorners = [
       new THREE.Vector3(-innerHalfW, innerHalfH, frontGlassZ),
@@ -519,6 +566,18 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       new THREE.Vector3(innerHalfW, -innerHalfH, frontGlassZ),
       new THREE.Vector3(-innerHalfW, -innerHalfH, frontGlassZ),
     ];
+    const outerBoundCorners = [
+      new THREE.Vector3(-4.35, 2.54, 0.66),
+      new THREE.Vector3(4.35, 2.54, 0.66),
+      new THREE.Vector3(4.35, -2.60, 0.66),
+      new THREE.Vector3(-4.35, -2.60, 0.66),
+      new THREE.Vector3(-4.35, 2.54, -0.66),
+      new THREE.Vector3(4.35, 2.54, -0.66),
+      new THREE.Vector3(4.35, -2.60, -0.66),
+      new THREE.Vector3(-4.35, -2.60, -0.66),
+    ];
+    const rotEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const rotCorner = new THREE.Vector3();
     const projCorner = new THREE.Vector3();
 
     let currYaw = liveRef.current.rotation.yaw;
@@ -529,6 +588,36 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     let lastDpr = 0;
     let animId = 0;
     let prevTime = performance.now();
+
+    function computeSafeContainmentScale(
+      W: number,
+      H: number,
+      pitchRad: number,
+      yawRad: number,
+      txPx: number,
+      tyPx: number,
+      marginX: number,
+      marginY: number,
+    ): number {
+      const camZ = PERSPECTIVE_PX / WORLD_UNIT;
+      const halfWUnits = W / (2 * WORLD_UNIT);
+      const halfHUnits = H / (2 * WORLD_UNIT);
+      const kx = (marginX * halfWUnits) / camZ;
+      const ky = (marginY * halfHUnits) / camZ;
+      const availX = Math.max(0.5, kx * camZ - Math.abs(txPx) / WORLD_UNIT);
+      const availY = Math.max(0.5, ky * camZ - Math.abs(tyPx) / WORLD_UNIT);
+
+      rotEuler.set(pitchRad, yawRad, 0, 'XYZ');
+      let safeScale = 1.6;
+      for (const corner of outerBoundCorners) {
+        rotCorner.copy(corner).applyEuler(rotEuler);
+        const denomX = Math.abs(rotCorner.x) + kx * rotCorner.z;
+        const denomY = Math.abs(rotCorner.y) + ky * rotCorner.z;
+        if (denomX > 0.001) safeScale = Math.min(safeScale, availX / denomX);
+        if (denomY > 0.001) safeScale = Math.min(safeScale, availY / denomY);
+      }
+      return Math.max(0.28, safeScale);
+    }
 
     function renderLoop(now: number) {
       animId = requestAnimationFrame(renderLoop);
@@ -555,17 +644,61 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         camera.updateProjectionMatrix();
       }
 
-      // Smooth damped interpolation when not actively dragging (keeps DOM & WebGL frame-locked)
-      const targetYaw = cur.isFullscreen ? 0 : cur.rotation.yaw;
-      const targetPitch = cur.isFullscreen ? 0 : cur.rotation.pitch;
-      const targetZoom = cur.isFullscreen ? 1 : cur.settings.cameraZoom;
-      const lerpFactor = cur.dragging ? 0.55 : 1 - Math.exp(-dt * 9.5);
+      // Evaluate one-shot post-entry 3D studio showcase choreography (yields immediately on user drag/zoom)
+      let introActive = false;
+      let targetYaw = cur.isFullscreen ? 0 : cur.rotation.yaw;
+      let targetPitch = cur.isFullscreen ? 0 : cur.rotation.pitch;
+      let targetZoom = cur.isFullscreen ? 1 : cur.settings.cameraZoom;
+
+      const showcase = introShowcaseRef.current;
+      if (showcase.active && !cur.isFullscreen && !cur.dragging) {
+        const elapsed = now - showcase.startMs;
+        if (elapsed >= showcase.durationMs) {
+          showcase.active = false;
+        } else if (elapsed >= 0) {
+          introActive = true;
+          const progress = elapsed / showcase.durationMs;
+          const pose = sampleIntroShowcase(progress);
+          targetYaw = pose.yaw;
+          targetPitch = pose.pitch;
+          targetZoom = cur.settings.cameraZoom * pose.zoomMul;
+
+          // Delicate physical snowglobe drift at the gentle right-flank apex
+          const stage = progress < 0.48 ? 1 : 2;
+          if (stage > showcase.snowImpulseStage) {
+            showcase.snowImpulseStage = stage;
+            shakeSnowRef.current?.(0.08);
+          }
+        }
+      }
+
+      // Smooth damped interpolation (buoyant flywheel damping during intro showcase, velvety settle at rest)
+      const lerpFactor = cur.dragging
+        ? 0.55
+        : introActive
+          ? 1 - Math.exp(-dt * 5.8)
+          : 1 - Math.exp(-dt * 7.5);
       currYaw += (targetYaw - currYaw) * lerpFactor;
       currPitch += (targetPitch - currPitch) * lerpFactor;
       currZoom += (targetZoom - currZoom) * lerpFactor;
+      livePoseRef.current.yaw = currYaw;
+      livePoseRef.current.pitch = currPitch;
 
-      const baseScale = Math.min((W * 0.83) / 850, (H * 0.82) / 503, 1.28);
+      const yawRad = THREE.MathUtils.degToRad(currYaw);
+      const pitchRad = -THREE.MathUtils.degToRad(currPitch); // Three.js +Y up vs CSS +Y down
+
+      // Heroic front-facing framing (~97.5% clean vertical fit including rubber feet, zero bezel clipping)
+      const frontSafeScale = computeSafeContainmentScale(W, H, 0, 0, 0, -2, 0.955, 0.975);
+      const baseScale = Math.min(frontSafeScale, 1.62);
+      const tx = cur.isFullscreen ? 0 : cur.view.x * baseScale;
+      const ty = cur.isFullscreen ? 0 : cur.view.y * baseScale - 2;
+
       let scale = baseScale * cur.view.zoom * currZoom;
+      if (!cur.isFullscreen && (introActive || cur.settings.cameraZoom <= 1.02)) {
+        // Exact 8-corner perspective containment guarantees zero clipping throughout +-30 deg 3D turns
+        const rotSafeScale = computeSafeContainmentScale(W, H, pitchRad, yawRad, tx, ty, 0.96, 0.965);
+        scale = Math.min(scale, rotSafeScale);
+      }
       if (cur.isFullscreen) {
         // Account for perspective magnification at z = frontGlassZ so the full glass aperture,
         // coaxial speakers, and bottom-ledge 3D white cat fit edge-to-edge without edge clipping.
@@ -576,13 +709,8 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
         const fsScaleH = (halfHUnits * camZ) / (innerHalfH * camZ + halfHUnits * frontGlassZ);
         scale = Math.min(fsScaleW, fsScaleH);
       }
-      const tx = cur.isFullscreen ? 0 : cur.view.x * baseScale;
-      const ty = cur.isFullscreen ? 0 : cur.view.y * baseScale - 8;
 
       // Apply exact mirrored CSS 3D transform to BOTH Three.js roots
-      const yawRad = THREE.MathUtils.degToRad(currYaw);
-      const pitchRad = -THREE.MathUtils.degToRad(currPitch); // Three.js +Y up vs CSS +Y down
-
       for (const root of [rig.backRoot, rig.frontRoot]) {
         root.rotation.order = 'XYZ';
         root.rotation.set(pitchRad, yawRad, 0);
@@ -616,7 +744,9 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       rig.speakersGroup.visible = showSpeakers;
       rig.frontGlassWithCutouts.visible = showSpeakers;
       rig.frontGlassSolid.visible = !showSpeakers;
-      rig.groundShadowMesh.visible = !cur.isFullscreen && currPitch < 14;
+      const shadowFade = THREE.MathUtils.clamp((16 - currPitch) / 10, 0, 1);
+      mats.groundShadow.opacity = baseShadowOpacity * shadowFade;
+      rig.groundShadowMesh.visible = !cur.isFullscreen && shadowFade > 0.01;
 
       // Stereo 2nd-order spring-mass-damper acoustic piston kinematics (true bidirectional push-pull + recoil + shimmer)
       const nowSec = now / 1000;
@@ -741,6 +871,15 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
       animatePulse(1400);
       speakerKickRef.current?.(1.0);
       shakeSnowRef.current?.(0.85);
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!liveRef.current.isFullscreen && !reducedMotion) {
+        introShowcaseRef.current = {
+          active: true,
+          startMs: performance.now() + INTRO_SHOWCASE_DELAY_MS,
+          durationMs: INTRO_SHOWCASE_DURATION_MS,
+          snowImpulseStage: 0,
+        };
+      }
     }
   }, [props.entryPulse]);
 
@@ -756,6 +895,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
   }
 
   function resetView() {
+    introShowcaseRef.current.active = false;
     pointer.current = null;
     setDragging(false);
     setRotation({ pitch: 0, yaw: 0 });
@@ -774,6 +914,7 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
     if (isFullscreen || event.target !== event.currentTarget) return;
     if (event.key.startsWith('Arrow')) {
       event.preventDefault();
+      introShowcaseRef.current.active = false;
       setRotation(previous => ({
         yaw: Math.max(-62, Math.min(62, previous.yaw + (event.key === 'ArrowRight' ? 4 : event.key === 'ArrowLeft' ? -4 : 0))),
         pitch: Math.max(-32, Math.min(28, previous.pitch + (event.key === 'ArrowDown' ? 4 : event.key === 'ArrowUp' ? -4 : 0))),
@@ -850,6 +991,10 @@ export function VitroboxPBRStage(props: VitroboxSpeakerProps & { entryPulse?: nu
           if (!last.captured && Math.hypot(event.clientX - last.startX, event.clientY - last.startY) >= 4) {
             event.currentTarget.setPointerCapture(event.pointerId);
             last.captured = true;
+            if (introShowcaseRef.current.active) {
+              introShowcaseRef.current.active = false;
+              setRotation({ yaw: livePoseRef.current.yaw, pitch: livePoseRef.current.pitch });
+            }
             setDragging(true);
           }
           if (!last.captured) return;

@@ -3,12 +3,12 @@
 }
 body:has(.gemini-layout) { overflow-x: clip; overflow-y: auto; transition: none; }
 .gemini-layout.player-shell > main {
-  display: block; flex: 1 0 calc(100dvh - 390px);
+  display: block; flex: 1 1 0;
   min-height: 360px; padding: 0 !important; overflow: visible;
 }
 .gemini-layout > .hardware-dock {
   position: relative; top: auto; bottom: auto; left: auto;
-  transform: none; margin: 24px auto 20px; flex-shrink: 0;
+  transform: none; margin: 4px auto 10px; flex-shrink: 0;
 }
 .gemini-layout > .hardware-dock.is-showing-visuals { position: relative; top: auto; bottom: auto; }
 .gemini-layout > .hardware-dock.is-collapsed { transform: none; }
