@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on AudioAnalysis and Track types from ../types; uses Web Audio API (AudioContext, AnalyserNode, ChannelSplitterNode) and HTMLAudioElement
+ * [OUTPUT]: exports AudioEngine class and singleton globalAudioEngine
+ * [POS]: sole local audio playback and stereo FFT acoustic-pressure engine; enforces strict externalAudioLocked mutual exclusion so local tracks never leak during Spotify sync
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { AudioAnalysis, Track } from '../types';
 
 export class AudioEngine {
@@ -41,6 +47,10 @@ export class AudioEngine {
   private volume = 0.5;
   private animationFrameId: number | null = null;
   private lastUpdateTime = 0;
+  private playRequestId = 0;
+  private externalAudioLocked = false;
+  private externalPlaybackActive = false;
+  private externalBpm = 120;
 
   private onTimeUpdateCallback: ((time: number, duration: number) => void) | null = null;
   private onStateChangeCallback: ((isPlaying: boolean) => void) | null = null;
@@ -105,6 +115,7 @@ export class AudioEngine {
   }
 
   public playBassPulse() {
+    if (this.externalAudioLocked || this.externalPlaybackActive) return;
     this.initContext();
     if (!this.ctx || !this.inputBus) return;
     const now = this.ctx.currentTime;
@@ -149,7 +160,7 @@ export class AudioEngine {
       else if (track.synthPreset === 'bossa_jazz') this.synthBpm = 104;
       else this.synthBpm = 80;
 
-      if (autoPlay) {
+      if (autoPlay && !this.externalAudioLocked) {
         this.play();
       }
     }
@@ -178,6 +189,12 @@ export class AudioEngine {
         }
       });
 
+      this.audioElement.addEventListener('play', () => {
+        if (this.externalAudioLocked || !this.isPlaying) {
+          this.audioElement?.pause();
+        }
+      });
+
       this.audioElement.addEventListener('ended', () => {
         this.pause();
         this.currentTime = 0;
@@ -190,18 +207,25 @@ export class AudioEngine {
     this.audioElement.crossOrigin = isLocalPreviewMedia ? null : 'anonymous';
     this.audioElement.src = url;
     this.audioElement.volume = this.volume;
+    this.audioElement.muted = this.externalAudioLocked;
 
-    if (autoPlay) {
+    if (autoPlay && !this.externalAudioLocked) {
       this.play();
     }
   }
 
   public play() {
+    if (this.externalAudioLocked) {
+      this.pause();
+      return;
+    }
+
     this.initContext();
     if (this.audioElement && this.ctx && this.inputBus && !this.mediaSource) {
       this.mediaSource = this.ctx.createMediaElementSource(this.audioElement);
       this.mediaSource.connect(this.inputBus);
     }
+    const requestId = ++this.playRequestId;
     this.isPlaying = true;
     this.onStateChangeCallback?.(true);
     this.lastUpdateTime = performance.now();
@@ -210,16 +234,34 @@ export class AudioEngine {
       this.startSynthesizer();
       this.startTimerLoop();
     } else if (this.audioElement) {
-      this.audioElement.play().catch(() => {
-        this.isSynthesizing = true;
-        this.startSynthesizer();
-        this.startTimerLoop();
-      });
+      const playPromise = this.audioElement.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            if (requestId !== this.playRequestId || !this.isPlaying || this.externalAudioLocked) {
+              this.audioElement?.pause();
+            }
+          })
+          .catch((err) => {
+            if (requestId !== this.playRequestId || !this.isPlaying || this.externalAudioLocked) {
+              return;
+            }
+            const errName = (err as { name?: string } | null)?.name;
+            if (errName === 'AbortError' || errName === 'NotAllowedError') {
+              this.pause();
+              return;
+            }
+            this.isSynthesizing = true;
+            this.startSynthesizer();
+            this.startTimerLoop();
+          });
+      }
       this.startTimerLoop();
     }
   }
 
   public pause() {
+    this.playRequestId += 1;
     this.isPlaying = false;
     this.onStateChangeCallback?.(false);
 
@@ -433,12 +475,26 @@ export class AudioEngine {
     osc.stop(time + 0.4);
   }
 
-  private externalPlaybackActive = false;
-  private externalBpm = 120;
+  public setExternalAudioLock(locked: boolean) {
+    this.externalAudioLocked = locked;
+    if (this.audioElement) {
+      this.audioElement.muted = locked;
+    }
+    if (locked) {
+      this.pause();
+    }
+  }
+
+  public isExternalAudioLocked(): boolean {
+    return this.externalAudioLocked;
+  }
 
   public setExternalPlayback(active: boolean, bpm = 120) {
     this.externalPlaybackActive = active;
     this.externalBpm = bpm;
+    if (active) {
+      this.pause();
+    }
   }
 
   private bandAverage(buf: Uint8Array, minHz: number, maxHz: number, binHz: number): number {

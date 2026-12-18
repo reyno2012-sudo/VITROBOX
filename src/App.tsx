@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on ./constants/presets, ./constants/frameMaterials, ./utils/audioEngine, ./hooks/useSpotifySync, and stage/dock/modal components
+ * [OUTPUT]: exports root App component orchestrating local AudioEngine playback, Spotify sync exclusivity, 3D PBR stage, and modal controls
+ * [POS]: top-level player shell under src/; arbitrates single-source-of-truth playback ownership between Spotify and local tracks
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { DisplayMode, LightingTheme, Track, AudioAnalysis, TypographyStyle, LyricLine } from './types';
 import { PRESET_TRACKS } from './constants/presets';
@@ -80,6 +86,8 @@ export default function App() {
   });
 
   const isUsingSpotify = spotify.isSyncActive && Boolean(spotify.currentSpotifyTrack);
+  const isUsingSpotifyRef = useRef(isUsingSpotify);
+  isUsingSpotifyRef.current = isUsingSpotify;
   const activeTrack = isUsingSpotify && spotify.currentSpotifyTrack
     ? spotify.currentSpotifyTrack
     : tracks[currentTrackIndex] || PRESET_TRACKS[0];
@@ -112,24 +120,33 @@ export default function App() {
 
   const animFrameRef = useRef<number | null>(null);
 
-  // Pause local audio engine if Spotify becomes actively playing
+  // Enforce strict audio exclusivity: whenever Spotify owns playback (or sync becomes active),
+  // lock and silence local AudioEngine so built-in tracks can never play underneath Spotify lyrics.
   useEffect(() => {
-    if (spotify.isSyncActive) {
+    if (isUsingSpotify) {
+      globalAudioEngine.setExternalAudioLock(true);
       globalAudioEngine.pause();
+      setIsPlaying(false);
+    } else if (spotify.isSyncActive) {
+      globalAudioEngine.setExternalAudioLock(false);
+      globalAudioEngine.pause();
+      setIsPlaying(false);
+    } else {
+      globalAudioEngine.setExternalAudioLock(false);
     }
-  }, [spotify.isSyncActive]);
+  }, [isUsingSpotify, spotify.isSyncActive, spotify.currentSpotifyTrack?.id, spotify.playbackState.isPlaying]);
 
   // Initialize AudioEngine callbacks and load initial track
   useEffect(() => {
     globalAudioEngine.setCallbacks(
       (time, dur) => {
-        if (!isUsingSpotify) {
+        if (!isUsingSpotifyRef.current) {
           setCurrentTime(time);
           setDuration(dur);
         }
       },
       (playing) => {
-        if (!isUsingSpotify) {
+        if (!isUsingSpotifyRef.current) {
           setIsPlaying(playing);
         }
       }
@@ -203,6 +220,8 @@ export default function App() {
 
   // Track switching
   const playLocalTrack = (track: Track) => {
+    globalAudioEngine.setExternalAudioLock(false);
+    globalAudioEngine.setExternalPlayback(false);
     globalAudioEngine.loadTrack(track, true);
     setCurrentTime(0);
     setDuration(track.duration);
@@ -244,6 +263,8 @@ export default function App() {
 
   const handleTogglePlay = () => {
     if (isUsingSpotify) {
+      globalAudioEngine.setExternalAudioLock(true);
+      globalAudioEngine.pause();
       if (spotify.playbackState.isPlaying) {
         spotify.handleRemotePause();
       } else {
@@ -255,6 +276,7 @@ export default function App() {
     if (isPlaying) {
       globalAudioEngine.pause();
     } else {
+      globalAudioEngine.setExternalAudioLock(false);
       globalAudioEngine.play();
     }
   };
@@ -319,13 +341,24 @@ export default function App() {
 
   const handleHaloEnter = () => {
     // Stay inside the trusted click for AudioContext.resume() and media.play().
-    globalAudioEngine.playBassPulse();
     setEntryPulse(previous => previous + 1);
     if (isUsingSpotify) {
+      globalAudioEngine.setExternalAudioLock(true);
+      globalAudioEngine.pause();
       if (!spotify.playbackState.isPlaying) spotify.handleRemotePlay();
-    } else {
-      globalAudioEngine.play();
+      return;
     }
+    if (spotify.isSyncActive || spotify.isCheckingAuth || spotify.isLoadingAuth) {
+      // Spotify sync is active or still resolving: keep local preset audio silent.
+      globalAudioEngine.pause();
+      if (spotify.isAuthenticated) {
+        void spotify.pollPlayback();
+      }
+      return;
+    }
+    globalAudioEngine.playBassPulse();
+    globalAudioEngine.setExternalAudioLock(false);
+    globalAudioEngine.play();
   };
 
   return (
@@ -534,15 +567,16 @@ export default function App() {
         onAdjustOffset={spotify.adjustLyricOffset}
         onResetOffset={spotify.resetLyricOffset}
         lastAuthUrl={spotify.lastAuthUrl}
-        onSyncNow={spotify.pollPlayback}
+        onSyncNow={spotify.syncNow}
         onSyncTrackDirectly={async (trackData) => {
           const newTrack = await spotify.syncTrackDirectly(trackData);
-          const existingIndex = tracks.findIndex((t) => t.id === newTrack.id);
-          if (existingIndex < 0) {
-            setTracks((prev) => [newTrack, ...prev]);
+          if (newTrack.audioUrl) {
+            handleSelectTrack(newTrack);
+          } else {
+            globalAudioEngine.setExternalAudioLock(true);
+            globalAudioEngine.pause();
+            setIsPlaying(false);
           }
-          globalAudioEngine.loadTrack(newTrack, true);
-          setIsPlaying(true);
         }}
       />
 

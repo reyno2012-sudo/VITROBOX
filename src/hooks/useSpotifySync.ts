@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on ../services/spotifyService (OAuth/PKCE/playback/lyrics APIs), ../utils/lrcParser, and ../utils/audioEngine (globalAudioEngine)
+ * [OUTPUT]: exports useSpotifySync hook managing Spotify auth, live playback polling, RTT time interpolation, lyric lookup, and remote controls
+ * [POS]: Spotify state coordinator consumed by App.tsx; enforces externalAudioLock and sequence-guarded polling so local tracks never overlap Spotify playback
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   SpotifyUser,
@@ -15,11 +21,25 @@ import { Track, LyricLine } from '../types';
 import { parseLrc } from '../utils/lrcParser';
 import { globalAudioEngine } from '../utils/audioEngine';
 
+function hasStoredSpotifyAuth(): boolean {
+  try {
+    const hasQueryCode = new URLSearchParams(window.location.search).has('code');
+    return Boolean(
+      hasQueryCode ||
+      localStorage.getItem('sp_access_token') ||
+      spotifyStorage.getToken()
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function useSpotifySync(onTrackChange?: (track: Track) => void) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<SpotifyUser | null>(null);
-  const [isSyncActive, setIsSyncActive] = useState(false);
+  const [isSyncActive, setIsSyncActiveState] = useState(false);
   const [isPlaybackHealthy, setIsPlaybackHealthy] = useState(false);
+  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(() => hasStoredSpotifyAuth());
   const [playbackState, setPlaybackState] = useState<{
     isPlaying: boolean;
     currentTime: number;
@@ -64,7 +84,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     } catch {}
   }, []);
 
-  // Cached track ID to avoid re-fetching lyrics repeatedly
+  // Cached track ID and race-guard refs to keep polling consistent across async transitions
   const lastTrackIdRef = useRef<string | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const animationFrameRef = useRef<number | null>(null);
@@ -73,12 +93,37 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     timestamp: performance.now(),
   });
   const isPlayingRef = useRef(false);
+  const isAuthenticatedRef = useRef(false);
+  const isSyncActiveRef = useRef(false);
+  const currentSpotifyTrackRef = useRef<Track | null>(null);
+  const pollSeqRef = useRef(0);
+  const isManualDirectTrackRef = useRef(false);
+
+  isAuthenticatedRef.current = isAuthenticated;
+  currentSpotifyTrackRef.current = currentSpotifyTrack;
+
+  const setIsSyncActive = useCallback((active: boolean) => {
+    isSyncActiveRef.current = active;
+    setIsSyncActiveState(active);
+    if (active) {
+      globalAudioEngine.pause();
+      if (currentSpotifyTrackRef.current) {
+        globalAudioEngine.setExternalAudioLock(true);
+      }
+    } else {
+      pollSeqRef.current += 1;
+      isManualDirectTrackRef.current = false;
+      isPlayingRef.current = false;
+      globalAudioEngine.setExternalPlayback(false);
+      globalAudioEngine.setExternalAudioLock(false);
+    }
+  }, []);
 
   // Check initial auth status and handle PKCE ?code= on mount
   useEffect(() => {
-    checkAuthStatus();
+    let handledPkceRedirect = false;
 
-    // Check if redirected back with PKCE code
+    // Check if redirected back with PKCE code before probing stored auth
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const code = urlParams.get('code');
@@ -86,10 +131,13 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         const verifier = localStorage.getItem('sp_code_verifier');
         const clientId = localStorage.getItem('sp_client_id');
         if (verifier && clientId) {
+          handledPkceRedirect = true;
           setIsLoadingAuth(true);
+          setIsCheckingAuth(true);
           const redirectUri = `${window.location.origin}/auth/callback`;
           exchangePkceToken(clientId, code, verifier, redirectUri)
             .then((data) => {
+              isAuthenticatedRef.current = true;
               setIsAuthenticated(true);
               setIsSyncActive(true);
               if (data.user) setUser(data.user);
@@ -100,6 +148,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
             .catch((err) => {
               console.warn('PKCE redirect token exchange error:', err);
               window.history.replaceState({}, document.title, window.location.pathname);
+              setIsCheckingAuth(false);
             })
             .finally(() => {
               setIsLoadingAuth(false);
@@ -108,6 +157,10 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       }
     } catch (e) {
       console.warn('Error checking PKCE redirect query:', e);
+    }
+
+    if (!handledPkceRedirect) {
+      checkAuthStatus();
     }
 
     // Listen for postMessage from OAuth popup
@@ -119,6 +172,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         if (event.data.user) {
           setUser(event.data.user);
         }
+        isAuthenticatedRef.current = true;
         setIsAuthenticated(true);
         setIsSyncActive(true);
         setStatusMessage('已连接 Spotify');
@@ -138,6 +192,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         setStatusMessage('正在验证 Spotify 授权令牌...');
         try {
           const data = await exchangePkceToken(clientId, code, verifier, redirectUri);
+          isAuthenticatedRef.current = true;
           setIsAuthenticated(true);
           setIsSyncActive(true);
           if (data.user) setUser(data.user);
@@ -160,11 +215,12 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
     };
-  }, []);
+  }, [setIsSyncActive]);
 
   const checkAuthStatus = async () => {
     try {
       const status = await getSpotifyStatus();
+      isAuthenticatedRef.current = status.authenticated;
       setIsAuthenticated(status.authenticated);
       if (status.authenticated && status.user) {
         setUser(status.user);
@@ -176,9 +232,12 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         setIsPlaybackHealthy(false);
         setCurrentSpotifyTrack(null);
         lastTrackIdRef.current = null;
+        setIsCheckingAuth(false);
       }
     } catch {
+      isAuthenticatedRef.current = false;
       setIsAuthenticated(false);
+      setIsCheckingAuth(false);
     }
   };
 
@@ -272,19 +331,23 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
   };
 
   const disconnectSpotify = async () => {
+    pollSeqRef.current += 1;
     await logoutSpotify();
     localStorage.removeItem('sp_access_token');
     localStorage.removeItem('sp_refresh_token');
     localStorage.removeItem('sp_access_expires_at');
     localStorage.removeItem('sp_code_verifier');
+    isAuthenticatedRef.current = false;
     setIsAuthenticated(false);
     setUser(null);
     setIsSyncActive(false);
     setIsPlaybackHealthy(false);
+    setIsCheckingAuth(false);
     setCurrentSpotifyTrack(null);
     lastTrackIdRef.current = null;
     setStatusMessage('已断开连接');
     globalAudioEngine.setExternalPlayback(false);
+    globalAudioEngine.setExternalAudioLock(false);
   };
 
   // Fetch current playback and update synced state with RTT latency compensation
@@ -296,14 +359,26 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     isUserNotRegistered?: boolean;
     suggestedTrack?: any;
   }> => {
-    if (!isAuthenticated) {
+    if (!isAuthenticatedRef.current) {
+      setIsCheckingAuth(false);
       return { success: false, track: null, message: '请先登录并授权 Spotify' };
     }
+    if (!isSyncActiveRef.current) {
+      setIsCheckingAuth(false);
+      return { success: false, track: null, message: 'Spotify 实时同步已暂停' };
+    }
+
+    const seq = ++pollSeqRef.current;
 
     try {
       const fetchStart = performance.now();
       const data = await getSpotifyPlayback();
       const fetchEnd = performance.now();
+
+      // Discard stale response if user switched back to local audio or a newer poll superseded this one
+      if (seq !== pollSeqRef.current || !isSyncActiveRef.current) {
+        return { success: false, track: null, message: '同步状态已切换' };
+      }
 
       // RTT dynamic latency compensation (RTT/2) + User Offset
       const rtt = fetchEnd - fetchStart;
@@ -311,30 +386,30 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
 
       const track = data.track;
       const isPlaying = data.isPlaying;
-      setIsPlaybackHealthy(Boolean(track) && !data.isPremiumRestricted && !data.isUserNotRegistered);
+      const isLiveSpotifyTrack = Boolean(track) && !data.isPremiumRestricted && !data.isUserNotRegistered;
+      setIsPlaybackHealthy(isLiveSpotifyTrack);
       const progressSec =
         (data.progressMs || 0) / 1000 +
         (isPlaying ? networkLatencySec : 0) +
         lyricOffsetRef.current / 1000;
       const durationSec = (data.durationMs || 180000) / 1000;
 
-      isPlayingRef.current = isPlaying;
+      isPlayingRef.current = isLiveSpotifyTrack && isPlaying;
       baseTimeRef.current = {
         serverTime: progressSec,
         timestamp: performance.now(),
       };
 
       setPlaybackState({
-        isPlaying,
+        isPlaying: isLiveSpotifyTrack && isPlaying,
         currentTime: progressSec,
         duration: durationSec,
         deviceName: data.device?.name,
       });
 
-      // Synchronize audio engine visualization diaphragm
-      globalAudioEngine.setExternalPlayback(isPlaying, 120);
-
       if (data.isUserNotRegistered) {
+        globalAudioEngine.setExternalPlayback(false);
+        globalAudioEngine.setExternalAudioLock(false);
         setStatusMessage('未在开发者后台登记白名单: 请在 User Management 中添加当前 Spotify 账号邮箱');
         return {
           success: false,
@@ -347,6 +422,8 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       }
 
       if (data.isPremiumRestricted) {
+        globalAudioEngine.setExternalPlayback(false);
+        globalAudioEngine.setExternalAudioLock(false);
         setStatusMessage('Spotify API 限制：应用所有者需开通 Premium，推荐一键同步下方曲目');
         return {
           success: false,
@@ -358,6 +435,15 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       }
 
       if (!track) {
+        if (isManualDirectTrackRef.current && currentSpotifyTrackRef.current) {
+          return {
+            success: true,
+            track: currentSpotifyTrackRef.current,
+            message: `正在显示直达歌词：${currentSpotifyTrackRef.current.title}`,
+          };
+        }
+        globalAudioEngine.setExternalPlayback(false);
+        globalAudioEngine.setExternalAudioLock(false);
         setCurrentSpotifyTrack(null);
         lastTrackIdRef.current = null;
         setStatusMessage(
@@ -373,6 +459,10 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         };
       }
 
+      // Lock & silence local audio engine BEFORE rendering Spotify track/lyrics so preset audio never leaks
+      isManualDirectTrackRef.current = false;
+      globalAudioEngine.setExternalAudioLock(true);
+      globalAudioEngine.setExternalPlayback(isPlaying, 120);
       setStatusMessage(`正在同步: ${track.title} - ${track.artist}`);
 
       // If track changed or first load, fetch synced lyrics
@@ -401,7 +491,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
           console.warn('Lyrics fetch failed:', error);
         }
 
-        if (lastTrackIdRef.current !== track.id) {
+        if (seq !== pollSeqRef.current || !isSyncActiveRef.current || lastTrackIdRef.current !== track.id) {
           return { success: false, track: null, message: 'Spotify 曲目已切换' };
         }
 
@@ -412,8 +502,11 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         return { success: true, track: newTrack, message: `已成功同步：${track.title}` };
       }
 
-      return { success: true, track: currentSpotifyTrack, message: `正在播放：${track.title}` };
+      return { success: true, track: currentSpotifyTrackRef.current, message: `正在播放：${track.title}` };
     } catch (err: any) {
+      if (seq !== pollSeqRef.current || !isSyncActiveRef.current) {
+        return { success: false, track: null, message: '同步状态已切换' };
+      }
       console.warn('Playback poll error:', err);
       setIsPlaybackHealthy(false);
       isPlayingRef.current = false;
@@ -421,6 +514,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       try {
         const s = await getSpotifyStatus();
         if (!s.authenticated) {
+          isAuthenticatedRef.current = false;
           setIsAuthenticated(false);
           setIsSyncActive(false);
           setCurrentSpotifyTrack(null);
@@ -433,8 +527,20 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         setStatusMessage('正在连接 Spotify...');
       }
       return { success: false, track: null, message: err.message || '获取播放状态失败' };
+    } finally {
+      setIsCheckingAuth(false);
     }
-  }, [isAuthenticated, onTrackChange, currentSpotifyTrack]);
+  }, [onTrackChange, setIsSyncActive]);
+
+  const syncNow = useCallback(async () => {
+    isManualDirectTrackRef.current = false;
+    if (!isSyncActiveRef.current) {
+      setIsSyncActive(true);
+    } else {
+      globalAudioEngine.pause();
+    }
+    return pollPlayback();
+  }, [pollPlayback, setIsSyncActive]);
 
   // Direct track sync with lyrics (e.g. Candy Says or search results)
   const syncTrackDirectly = useCallback(
@@ -504,26 +610,41 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
         lyrics,
       };
 
-      lastTrackIdRef.current = newTrack.id;
-      setCurrentSpotifyTrack(newTrack);
-      setIsSyncActive(true);
-      setIsPlaybackHealthy(true);
-      setStatusMessage(`已同步 Spotify 曲目: ${newTrack.title} - ${newTrack.artist}`);
+      if (trackData.audioUrl) {
+        // Playable preview track: hand off cleanly to local playback and stop live Spotify polling
+        // so pollPlayback cannot overwrite lyrics or pause the preview 4 seconds later.
+        isManualDirectTrackRef.current = false;
+        setIsSyncActive(false);
+        setCurrentSpotifyTrack(null);
+        lastTrackIdRef.current = null;
+        setIsPlaybackHealthy(false);
+        setStatusMessage(`已切换至直达试听: ${newTrack.title} - ${newTrack.artist}`);
+      } else {
+        // Lyrics-only direct sync (no preview URL): lock local audio silent to avoid synth/preset leak
+        pollSeqRef.current += 1;
+        isManualDirectTrackRef.current = true;
+        lastTrackIdRef.current = newTrack.id;
+        setCurrentSpotifyTrack(newTrack);
+        setIsSyncActive(true);
+        setIsPlaybackHealthy(true);
+        setStatusMessage(`已同步 Spotify 曲目: ${newTrack.title} - ${newTrack.artist}`);
 
-      setPlaybackState({
-        isPlaying: true,
-        currentTime: 0,
-        duration: durationSec,
-        deviceName: 'Spotify Web Player',
-      });
+        setPlaybackState({
+          isPlaying: true,
+          currentTime: 0,
+          duration: durationSec,
+          deviceName: 'Spotify Web Player',
+        });
 
-      isPlayingRef.current = true;
-      baseTimeRef.current = {
-        serverTime: 0,
-        timestamp: performance.now(),
-      };
+        isPlayingRef.current = true;
+        baseTimeRef.current = {
+          serverTime: 0,
+          timestamp: performance.now(),
+        };
 
-      globalAudioEngine.setExternalPlayback(true, 120);
+        globalAudioEngine.setExternalAudioLock(true);
+        globalAudioEngine.setExternalPlayback(true, 120);
+      }
 
       if (onTrackChange) {
         onTrackChange(newTrack);
@@ -531,7 +652,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
 
       return newTrack;
     },
-    [onTrackChange]
+    [onTrackChange, setIsSyncActive]
   );
 
   // Polling loop
@@ -542,6 +663,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     } else {
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
       globalAudioEngine.setExternalPlayback(false);
+      globalAudioEngine.setExternalAudioLock(false);
     }
 
     return () => {
@@ -613,6 +735,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     setIsSyncActive,
     statusMessage,
     isLoadingAuth,
+    isCheckingAuth,
     currentSpotifyTrack,
     playbackState,
     connectSpotify,
@@ -628,6 +751,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     handleRemoteSeek,
     replaceCurrentSpotifyLyrics,
     pollPlayback,
+    syncNow,
     syncTrackDirectly,
     lastAuthUrl,
   };
