@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on LyricLine type from ../types
+ * [OUTPUT]: exports parseLrc helper parsing [mm:ss.xx] and [mm:ss:xx] timestamps plus optional aligned translations
+ * [POS]: shared LRC timeline parser under src/utils/ used by useSpotifySync, App drag-drop, and LyricsCorrectionModal
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import type { LyricLine } from '../types';
 
 export function parseLrc(
@@ -9,7 +15,7 @@ export function parseLrc(
   let title: string | undefined;
   let artist: string | undefined;
 
-  const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  const timeRegex = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
   const tagRegex = /\[(ti|ar|al|by|offset):([^\]]+)\]/i;
 
   let index = 0;

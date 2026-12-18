@@ -97,6 +97,10 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
   const isSyncActiveRef = useRef(false);
   const currentSpotifyTrackRef = useRef<Track | null>(null);
   const pollSeqRef = useRef(0);
+  const syncSessionRef = useRef(0);
+  const lyricsInFlightTrackIdRef = useRef<string | null>(null);
+  const lyricsRetryRef = useRef<{ trackId: string; attempts: number }>({ trackId: '', attempts: 0 });
+  const manualLyricsTrackIdRef = useRef<string | null>(null);
   const isManualDirectTrackRef = useRef(false);
 
   isAuthenticatedRef.current = isAuthenticated;
@@ -112,6 +116,8 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       }
     } else {
       pollSeqRef.current += 1;
+      syncSessionRef.current += 1;
+      lyricsInFlightTrackIdRef.current = null;
       isManualDirectTrackRef.current = false;
       isPlayingRef.current = false;
       globalAudioEngine.setExternalPlayback(false);
@@ -332,6 +338,9 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
 
   const disconnectSpotify = async () => {
     pollSeqRef.current += 1;
+    syncSessionRef.current += 1;
+    lyricsInFlightTrackIdRef.current = null;
+    manualLyricsTrackIdRef.current = null;
     await logoutSpotify();
     localStorage.removeItem('sp_access_token');
     localStorage.removeItem('sp_refresh_token');
@@ -349,6 +358,83 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     globalAudioEngine.setExternalPlayback(false);
     globalAudioEngine.setExternalAudioLock(false);
   };
+
+  const fetchLyricsForLiveTrack = useCallback(
+    async (
+      track: { id: string; title: string; artist: string; album?: string; albumArt?: string },
+      durationSec: number,
+      sessionEpoch: number,
+    ) => {
+      if (lyricsInFlightTrackIdRef.current === track.id) return;
+      lyricsInFlightTrackIdRef.current = track.id;
+
+      let fetchedLines: LyricLine[] = [];
+      try {
+        const result = await getSpotifyLyrics(track.title, track.artist, durationSec);
+        if (result.syncedLyrics) {
+          fetchedLines = parseLrc(result.syncedLyrics, result.transLyrics).lines;
+        }
+        if (fetchedLines.length === 0 && result.plainLyrics?.trim()) {
+          const rawLines = result.plainLyrics
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+          const step = Math.max(2.5, durationSec / (rawLines.length + 1));
+          fetchedLines = rawLines.map((text, idx) => ({
+            id: `plain-${idx}`,
+            time: idx * step,
+            text,
+            layoutStyle: idx % 2 === 0 ? 'top_right' : 'bottom_left',
+          }));
+        }
+      } catch (error) {
+        console.warn('Lyrics fetch failed:', error);
+      } finally {
+        if (lyricsInFlightTrackIdRef.current === track.id) {
+          lyricsInFlightTrackIdRef.current = null;
+        }
+      }
+
+      // Guard strictly by sync session + current track identity (NEVER pollSeqRef),
+      // so routine 4s playback polls cannot discard in-flight lyrics for the same song.
+      if (
+        sessionEpoch !== syncSessionRef.current ||
+        !isSyncActiveRef.current ||
+        lastTrackIdRef.current !== track.id ||
+        manualLyricsTrackIdRef.current === track.id
+      ) {
+        return;
+      }
+
+      if (fetchedLines.length === 0) {
+        if (lyricsRetryRef.current.trackId === track.id) {
+          lyricsRetryRef.current.attempts += 1;
+        } else {
+          lyricsRetryRef.current = { trackId: track.id, attempts: 1 };
+        }
+        return;
+      }
+
+      lyricsRetryRef.current = { trackId: track.id, attempts: 0 };
+      const spotifyTrackId = `spotify-${track.id}`;
+      const enrichedTrack: Track = {
+        id: spotifyTrackId,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        duration: durationSec,
+        coverArt: track.albumArt,
+        lyrics: fetchedLines,
+      };
+      setCurrentSpotifyTrack((prev) =>
+        prev && prev.id === spotifyTrackId ? { ...prev, lyrics: fetchedLines } : enrichedTrack,
+      );
+      if (onTrackChange) {
+        onTrackChange(enrichedTrack);
+      }
+    },
+    [onTrackChange],
+  );
 
   // Fetch current playback and update synced state with RTT latency compensation
   const pollPlayback = useCallback(async (): Promise<{
@@ -465,9 +551,13 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
       globalAudioEngine.setExternalPlayback(isPlaying, 120);
       setStatusMessage(`正在同步: ${track.title} - ${track.artist}`);
 
-      // If track changed or first load, fetch synced lyrics
+      // If track changed or first load, update track metadata immediately and fetch lyrics asynchronously
+      // without letting subsequent 4s playback polls cancel or discard the lyrics fetch.
+      const sessionEpoch = syncSessionRef.current;
       if (track.id !== lastTrackIdRef.current) {
         lastTrackIdRef.current = track.id;
+        manualLyricsTrackIdRef.current = null;
+        lyricsRetryRef.current = { trackId: track.id, attempts: 0 };
 
         const newTrack: Track = {
           id: `spotify-${track.id}`,
@@ -478,28 +568,19 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
           coverArt: track.albumArt,
           lyrics: [],
         };
-        setCurrentSpotifyTrack({ ...newTrack });
-
-        try {
-          const result = await getSpotifyLyrics(track.title, track.artist, durationSec);
-          if (result.syncedLyrics) {
-            newTrack.lyrics = parseLrc(result.syncedLyrics, result.transLyrics).lines;
-          } else if (result.plainLyrics?.trim()) {
-            newTrack.lyrics = [{ id: 'plain', time: 0, text: result.plainLyrics.trim() }];
-          }
-        } catch (error) {
-          console.warn('Lyrics fetch failed:', error);
-        }
-
-        if (seq !== pollSeqRef.current || !isSyncActiveRef.current || lastTrackIdRef.current !== track.id) {
-          return { success: false, track: null, message: 'Spotify 曲目已切换' };
-        }
-
         setCurrentSpotifyTrack(newTrack);
-        if (onTrackChange) {
-          onTrackChange(newTrack);
-        }
+        void fetchLyricsForLiveTrack(track, durationSec, sessionEpoch);
         return { success: true, track: newTrack, message: `已成功同步：${track.title}` };
+      }
+
+      // Self-heal transient lyric lookup misses (up to 2 automatic retries while the same song plays)
+      if (
+        (!currentSpotifyTrackRef.current || currentSpotifyTrackRef.current.lyrics.length === 0) &&
+        manualLyricsTrackIdRef.current !== track.id &&
+        lyricsInFlightTrackIdRef.current !== track.id &&
+        (lyricsRetryRef.current.trackId !== track.id || lyricsRetryRef.current.attempts < 2)
+      ) {
+        void fetchLyricsForLiveTrack(track, durationSec, sessionEpoch);
       }
 
       return { success: true, track: currentSpotifyTrackRef.current, message: `正在播放：${track.title}` };
@@ -530,7 +611,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
     } finally {
       setIsCheckingAuth(false);
     }
-  }, [onTrackChange, setIsSyncActive]);
+  }, [fetchLyricsForLiveTrack, setIsSyncActive]);
 
   const syncNow = useCallback(async () => {
     isManualDirectTrackRef.current = false;
@@ -724,6 +805,7 @@ export function useSpotifySync(onTrackChange?: (track: Track) => void) {
   };
 
   const replaceCurrentSpotifyLyrics = useCallback((lyrics: LyricLine[]) => {
+    manualLyricsTrackIdRef.current = lastTrackIdRef.current;
     setCurrentSpotifyTrack((track) => track ? { ...track, lyrics } : track);
   }, []);
 

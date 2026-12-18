@@ -351,7 +351,7 @@ export default function App() {
     if (spotify.isSyncActive || spotify.isCheckingAuth || spotify.isLoadingAuth) {
       // Spotify sync is active or still resolving: keep local preset audio silent.
       globalAudioEngine.pause();
-      if (spotify.isAuthenticated) {
+      if (spotify.isAuthenticated && !spotify.currentSpotifyTrack) {
         void spotify.pollPlayback();
       }
       return;

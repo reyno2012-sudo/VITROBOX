@@ -1069,8 +1069,21 @@ function cleanTrackTitle(title: string): string {
     .trim();
 }
 
+async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 3200): Promise<any | null> {
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 app.get('/api/spotify/lyrics', async (req: Request, res: Response) => {
-  const { track, artist, duration } = req.query;
+  const { track, artist } = req.query;
 
   if (!track || !artist) {
     res.status(400).json({ error: 'Track title and artist are required' });
@@ -1080,125 +1093,140 @@ app.get('/api/spotify/lyrics', async (req: Request, res: Response) => {
   const rawTrack = String(track).trim();
   const cleanedTrack = cleanTrackTitle(rawTrack);
   const artistStr = String(artist).trim();
-  const durationNum = duration ? Math.round(Number(duration)) : 0;
+  const primaryArtist = artistStr.split(',')[0].trim() || artistStr;
 
-  // 1. Try NetEase Music API for high-precision timestamped lyrics & Chinese translations
-  try {
-    const neteaseSearchUrl = `https://api.vkeys.cn/v2/music/netease?word=${encodeURIComponent(`${cleanedTrack} ${artistStr}`)}`;
-    const neRes = await fetch(neteaseSearchUrl);
-    if (neRes.ok) {
-      const neData = await neRes.json();
-      const first = neData.data?.[0];
-      if (first && first.id) {
-        const lyricRes = await fetch(`https://api.vkeys.cn/v2/music/netease/lyric?id=${first.id}`);
-        if (lyricRes.ok) {
-          const lrcData = await lyricRes.json();
-          if (lrcData.data?.lrc) {
-            res.json({
-              syncedLyrics: lrcData.data.lrc,
-              transLyrics: lrcData.data.trans || null,
-              plainLyrics: null,
-              source: 'netease',
-              songName: first.song,
-              singer: first.singer,
-              cover: first.cover,
-            });
-            return;
-          }
-        }
+  const lrclibHeaders = {
+    'User-Agent': 'VITROBOX-V1/1.0 (https://github.com/reyno2012-sudo/VITROBOX)',
+  };
+
+  // Fetch NetEase and LRCLIB in parallel with strict per-request timeouts so a slow
+  // upstream relay never stalls Vercel serverless or delays lyric delivery beyond a few seconds.
+  const fetchNetEase = async () => {
+    const neData = await fetchJsonWithTimeout(
+      `https://api.vkeys.cn/v2/music/netease?word=${encodeURIComponent(`${cleanedTrack} ${primaryArtist}`)}`,
+      {},
+      2800,
+    );
+    const first = neData?.data?.[0];
+    if (!first?.id) return null;
+    const lrcData = await fetchJsonWithTimeout(
+      `https://api.vkeys.cn/v2/music/netease/lyric?id=${first.id}`,
+      {},
+      2600,
+    );
+    if (!lrcData?.data?.lrc) return null;
+    return {
+      syncedLyrics: lrcData.data.lrc as string,
+      transLyrics: (lrcData.data.trans || null) as string | null,
+      plainLyrics: null as string | null,
+      source: 'netease',
+      songName: first.song,
+      singer: first.singer,
+      cover: first.cover,
+    };
+  };
+
+  const fetchLrcLibExact = async () => {
+    const queryVariants: Array<[string, string, string]> = [
+      [cleanedTrack, primaryArtist, 'lrclib_exact_clean'],
+      ...(primaryArtist !== artistStr ? [[cleanedTrack, artistStr, 'lrclib_exact_full_artist'] as [string, string, string]] : []),
+      ...(cleanedTrack !== rawTrack ? [[rawTrack, primaryArtist, 'lrclib_exact_raw'] as [string, string, string]] : []),
+    ];
+    for (const [tName, aName, source] of queryVariants) {
+      const params = new URLSearchParams({
+        track_name: tName,
+        artist_name: aName,
+      });
+      const data = await fetchJsonWithTimeout(`https://lrclib.net/api/get?${params.toString()}`, { headers: lrclibHeaders }, 2800);
+      if (data && (data.syncedLyrics || data.plainLyrics)) {
+        return {
+          syncedLyrics: (data.syncedLyrics || null) as string | null,
+          transLyrics: null as string | null,
+          plainLyrics: (data.plainLyrics || null) as string | null,
+          source,
+        };
       }
     }
-  } catch (err) {
-    console.warn('NetEase lyric search fallback:', err);
-  }
-
-  // 2. Try QQ Music (Tencent) API
-  try {
-    const tencentSearchUrl = `https://api.vkeys.cn/v2/music/tencent/search/song?word=${encodeURIComponent(`${cleanedTrack} ${artistStr}`)}`;
-    const qqRes = await fetch(tencentSearchUrl);
-    if (qqRes.ok) {
-      const qqData = await qqRes.json();
-      const list = qqData.data?.list || qqData.data || [];
-      const first = Array.isArray(list) ? list[0] : list;
-      if (first && first.mid) {
-        const lyricRes = await fetch(`https://api.vkeys.cn/v2/music/tencent/lyric?mid=${first.mid}`);
-        if (lyricRes.ok) {
-          const lrcData = await lyricRes.json();
-          if (lrcData.data?.lrc) {
-            res.json({
-              syncedLyrics: lrcData.data.lrc,
-              transLyrics: lrcData.data.trans || null,
-              plainLyrics: null,
-              source: 'tencent',
-              songName: first.song,
-              singer: first.singer,
-              cover: first.cover,
-            });
-            return;
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Tencent lyric search fallback:', err);
-  }
-
-  // 3. Fallback to LRCLIB
-  const headers = {
-      'User-Agent': 'VITROBOX-V1/1.0 (https://github.com/reyno2012-sudo/VITROBOX)',
+    return null;
   };
 
   try {
-    let getUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanedTrack)}&artist_name=${encodeURIComponent(artistStr)}`;
-    let lrcRes = await fetch(getUrl, { headers });
+    const [neOutcome, lrcOutcome] = await Promise.allSettled([fetchNetEase(), fetchLrcLibExact()]);
+    const neHit = neOutcome.status === 'fulfilled' ? neOutcome.value : null;
+    const lrcHit = lrcOutcome.status === 'fulfilled' ? lrcOutcome.value : null;
 
-    if (lrcRes.ok) {
-      const data = await lrcRes.json();
-      if (data.syncedLyrics || data.plainLyrics) {
-        res.json({
-          syncedLyrics: data.syncedLyrics,
-          transLyrics: null,
-          plainLyrics: data.plainLyrics,
-          source: 'lrclib_exact_clean',
-        });
-        return;
-      }
+    if (neHit?.syncedLyrics) {
+      res.json(neHit);
+      return;
+    }
+    if (lrcHit?.syncedLyrics) {
+      res.json(lrcHit);
+      return;
     }
 
-    if (cleanedTrack !== rawTrack) {
-      getUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(rawTrack)}&artist_name=${encodeURIComponent(artistStr)}`;
-      lrcRes = await fetch(getUrl, { headers });
-      if (lrcRes.ok) {
-        const data = await lrcRes.json();
-        if (data.syncedLyrics || data.plainLyrics) {
-          res.json({
-            syncedLyrics: data.syncedLyrics,
-            transLyrics: null,
-            plainLyrics: data.plainLyrics,
-            source: 'lrclib_exact_raw',
-          });
-          return;
-        }
-      }
+    // Secondary parallel fallback: QQ Music + LRCLIB fuzzy search (bounded timeouts)
+    const fetchTencent = async () => {
+      const qqData = await fetchJsonWithTimeout(
+        `https://api.vkeys.cn/v2/music/tencent/search/song?word=${encodeURIComponent(`${cleanedTrack} ${primaryArtist}`)}`,
+        {},
+        2400,
+      );
+      const list = qqData?.data?.list || qqData?.data || [];
+      const first = Array.isArray(list) ? list[0] : list;
+      if (!first?.mid) return null;
+      const lrcData = await fetchJsonWithTimeout(
+        `https://api.vkeys.cn/v2/music/tencent/lyric?mid=${first.mid}`,
+        {},
+        2200,
+      );
+      if (!lrcData?.data?.lrc) return null;
+      return {
+        syncedLyrics: lrcData.data.lrc as string,
+        transLyrics: (lrcData.data.trans || null) as string | null,
+        plainLyrics: null as string | null,
+        source: 'tencent',
+        songName: first.song,
+        singer: first.singer,
+        cover: first.cover,
+      };
+    };
+
+    const fetchLrcLibSearch = async () => {
+      const items = await fetchJsonWithTimeout(
+        `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanedTrack} ${primaryArtist}`)}`,
+        { headers: lrclibHeaders },
+        2600,
+      );
+      if (!Array.isArray(items) || items.length === 0) return null;
+      const best = items.find((item: any) => item.syncedLyrics) || items[0];
+      if (!best || (!best.syncedLyrics && !best.plainLyrics)) return null;
+      return {
+        syncedLyrics: (best.syncedLyrics || null) as string | null,
+        transLyrics: null as string | null,
+        plainLyrics: (best.plainLyrics || null) as string | null,
+        source: 'lrclib_search',
+      };
+    };
+
+    const [qqOutcome, lrcSearchOutcome] = await Promise.allSettled([fetchTencent(), fetchLrcLibSearch()]);
+    const qqHit = qqOutcome.status === 'fulfilled' ? qqOutcome.value : null;
+    const lrcSearchHit = lrcSearchOutcome.status === 'fulfilled' ? lrcSearchOutcome.value : null;
+
+    if (qqHit?.syncedLyrics) {
+      res.json(qqHit);
+      return;
     }
-
-    const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanedTrack} ${artistStr}`)}`;
-    const searchRes = await fetch(searchUrl, { headers });
-
-    if (searchRes.ok) {
-      const items = await searchRes.json();
-      if (Array.isArray(items) && items.length > 0) {
-        const best = items.find((item: any) => item.syncedLyrics) || items[0];
-        if (best && (best.syncedLyrics || best.plainLyrics)) {
-          res.json({
-            syncedLyrics: best.syncedLyrics,
-            transLyrics: null,
-            plainLyrics: best.plainLyrics,
-            source: 'lrclib_search',
-          });
-          return;
-        }
-      }
+    if (lrcSearchHit?.syncedLyrics) {
+      res.json(lrcSearchHit);
+      return;
+    }
+    if (lrcHit?.plainLyrics) {
+      res.json(lrcHit);
+      return;
+    }
+    if (lrcSearchHit?.plainLyrics) {
+      res.json(lrcSearchHit);
+      return;
     }
 
     res.json({
