@@ -1,7 +1,7 @@
 /**
  * [INPUT]: depends on LyricLine and Track types from ../types
  * [OUTPUT]: exports LAST_CHRISTMAS_TRACK preset with synced English lyrics and audio/cover paths
- * [POS]: default first track in PRESET_TRACKS, paired with the Christmas Winter Snowglobe opening mode
+ * [POS]: optional holiday preset track in PRESET_TRACKS, paired with the Christmas Winter Snowglobe mode
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { LyricLine, Track } from '../types';

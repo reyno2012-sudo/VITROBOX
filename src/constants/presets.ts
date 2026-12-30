@@ -1,10 +1,15 @@
+/**
+ * [INPUT]: depends on Track type from ../types and preset tracks (badGuy, chinaReggaeton, lastChristmas)
+ * [OUTPUT]: exports PRESET_TRACKS (defaulting to CHINA_REGGAETON_TRACK) and LIGHTING_THEMES
+ * [POS]: central built-in playlist and studio aura lighting palette registry under src/constants/
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 import { Track } from '../types';
 import { BAD_GUY_TRACK } from './badGuy';
 import { CHINA_REGGAETON_TRACK } from './chinaReggaeton';
 import { LAST_CHRISTMAS_TRACK } from './lastChristmas';
 
 export const PRESET_TRACKS: Track[] = [
-  LAST_CHRISTMAS_TRACK,
   CHINA_REGGAETON_TRACK,
   BAD_GUY_TRACK,
   {
@@ -228,6 +233,7 @@ export const PRESET_TRACKS: Track[] = [
       },
     ],
   },
+  LAST_CHRISTMAS_TRACK,
 ];
 
 export const LIGHTING_THEMES: Record<

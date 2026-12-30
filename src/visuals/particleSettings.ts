@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: none (pure visual configuration constants)
+ * [OUTPUT]: exports ParticleSettings type, defaultParticleSettings (defaulting to album mode), displayModes, cabinetViews, particlePalettes, and particlePresets
+ * [POS]: default visual stage and display-mode configuration under src/visuals/
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 export interface ParticleSettings {
   preset: number;
   palette: number;
@@ -51,7 +57,7 @@ export const defaultParticleSettings: ParticleSettings = {
   showSpeakers: true,
   backgroundImage: null,
   backgroundOpacity: 0.28,
-  displayMode: 'christmas',
+  displayMode: 'album',
   cameraView: 'front',
   cameraZoom: 1,
   glassSheen: 0.59,
@@ -59,12 +65,12 @@ export const defaultParticleSettings: ParticleSettings = {
 };
 
 export const displayModes = [
-  ['christmas', '圣诞'],
   ['album', '唱片'],
   ['particles', '粒子'],
   ['kinetic', '灵动'],
   ['gallery', '画廊'],
   ['ambient', '极简'],
+  ['christmas', '圣诞'],
 ] as const;
 
 export const cabinetViews = [

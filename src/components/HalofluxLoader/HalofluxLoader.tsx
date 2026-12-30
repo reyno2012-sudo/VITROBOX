@@ -21,6 +21,7 @@ declare global {
 
 const LOADER_VIDEO_SRC = '/assets/loader/vitrobox-rock-loader.mp4';
 const LOADER_POSTER_SRC = '/assets/loader/vitrobox-rock-loader-poster.webp';
+const LOADER_AUDIO_VOLUME = 0.5;
 
 export function HalofluxLoader({ onEnter, onVisibilityChange }: {
   onEnter: () => void;
@@ -68,6 +69,7 @@ export function HalofluxLoader({ onEnter, onVisibilityChange }: {
       if (!video) return;
       video.defaultMuted = true;
       video.muted = true;
+      video.volume = LOADER_AUDIO_VOLUME;
       setIsMuted(true);
       video.play().catch(() => {});
     }
@@ -142,6 +144,7 @@ export function HalofluxLoader({ onEnter, onVisibilityChange }: {
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    video.volume = LOADER_AUDIO_VOLUME;
     video.muted = isMuted;
     if (!isMuted && video.paused) {
       video.play().catch(() => {});
@@ -153,6 +156,7 @@ export function HalofluxLoader({ onEnter, onVisibilityChange }: {
     const video = videoRef.current;
     const nextMuted = !isMuted;
     if (video) {
+      video.volume = LOADER_AUDIO_VOLUME;
       video.muted = nextMuted;
       if (!nextMuted) {
         video.play().catch(() => {});
@@ -199,7 +203,6 @@ export function HalofluxLoader({ onEnter, onVisibilityChange }: {
       />
 
       <div className="haloflux-loader-scrim-top" aria-hidden="true" />
-      <div className="haloflux-loader-scrim-bottom" aria-hidden="true" />
 
       <div className="haloflux-hud-top">
         <div className="haloflux-brand-badge">
@@ -230,10 +233,6 @@ export function HalofluxLoader({ onEnter, onVisibilityChange }: {
             <span>ENTER PLAYER · 进入播放器</span>
           </button>
         </div>
-      </div>
-
-      <div className="haloflux-hud-bottom" aria-hidden="true">
-        <span className="haloflux-bottom-hint">CLICK ANYWHERE TO ENTER · 点击画面任意处进入播放器</span>
       </div>
     </div>,
     document.body
